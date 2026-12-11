@@ -3,18 +3,17 @@ FastAPI backend for XPS Differential Charging Correction Workbench.
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 from typing import Dict, List, Optional
 
 import numpy as np
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, Response
-from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from backend.charging import (
     CorrectionResult,
+    analyze_reciprocal_space,
     correct_spectrum,
     estimate_continuous_kernel,
     estimate_two_component_kernel,
@@ -26,7 +25,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = BASE_DIR / "frontend"
 SAMPLE_VMS = BASE_DIR / "sample_data" / "Dom_Conway_TiO2_Sampels.vms"
 
-app = FastAPI(title="XPS Differential Charging Workbench", version="0.1.0")
+app = FastAPI(title="XPS Differential Charging Workbench", version="0.2.0")
 
 # In-memory session state (single-user / local workbench)
 STATE: Dict[str, object] = {
@@ -153,7 +152,44 @@ def get_block_data(source: str, idx: int, use_calibrated_be: bool = True) -> dic
             "deltas_used": corr_res.deltas_used,
             "weights_used": corr_res.weights_used,
             "method": corr_res.method,
+            "gh_cutoff_nc_used": corr_res.gh_cutoff_nc_used,
+            "auto_cutoff_nc": corr_res.auto_cutoff_nc,
         },
+    }
+
+
+@app.get("/api/fourier-diagnostics/{source}/{idx}")
+def get_fourier_diagnostics(
+    source: str,
+    idx: int,
+    use_calibrated_be: bool = True,
+    gh_order: int = 4,
+    active_cutoff_nc: Optional[float] = None,
+) -> dict:
+    blk = _get_block(source, idx)
+    be = blk.binding_energy_calibrated if use_calibrated_be else blk.binding_energy_raw
+    diag = analyze_reciprocal_space(
+        be=be,
+        counts=blk.counts,
+        gh_order=gh_order,
+        active_cutoff_nc=active_cutoff_nc,
+    )
+    return {
+        "freq_indices": diag.freq_indices,
+        "log_magnitudes": diag.log_magnitudes,
+        "auto_cutoff_nc": diag.auto_cutoff_nc,
+        "auto_n_gh": diag.auto_n_gh,
+        "active_cutoff_nc": diag.active_cutoff_nc,
+        "active_n_gh": diag.active_n_gh,
+        "gh_order": diag.gh_order,
+        "signal_line_intercept": diag.signal_line_intercept,
+        "signal_line_slope": diag.signal_line_slope,
+        "noise_floor_log": diag.noise_floor_log,
+        "transfer_function": diag.transfer_function,
+        "sweep_be": diag.sweep_be,
+        "sweep_cutoffs_nc": diag.sweep_cutoffs_nc,
+        "binary_residual_map": diag.binary_residual_map,
+        "weighted_residual_map": diag.weighted_residual_map,
     }
 
 
@@ -212,9 +248,12 @@ class ApplyCorrectionRequest(BaseModel):
     target_indices: List[int]
     deltas: List[float]
     weights: List[float]
-    method: str = "tikhonov_nnls"  # "tikhonov_nnls" | "richardson_lucy" | "shift_subtract"
+    method: str = "gauss_hermite_fourier"  # "gauss_hermite_fourier" | "tikhonov_nnls" | "richardson_lucy" | "shift_subtract"
     reg_lambda: float = 0.05
     rl_iterations: int = 25
+    gh_cutoff_nc: Optional[float] = None  # None or <= 0 means Auto (Two-Line)
+    gh_order: int = 4
+    wiener_eps: float = 1e-4
     use_calibrated_be: bool = True
     per_region_fraction: bool = False
     ref_source: str = "main"
@@ -240,7 +279,6 @@ def api_apply_correction(req: ApplyCorrectionRequest) -> dict:
         weights_use = list(req.weights)
 
         if req.per_region_fraction and ref_ds is not None:
-            # Find matching region in reference sample
             match = None
             for rb in ref_ds.blocks:
                 if rb.block_id == blk.block_id and (req.ref_sample_id is None or rb.sample_id == req.ref_sample_id):
@@ -260,6 +298,9 @@ def api_apply_correction(req: ApplyCorrectionRequest) -> dict:
             method=req.method,
             reg_lambda=req.reg_lambda,
             rl_iterations=req.rl_iterations,
+            gh_cutoff_nc=req.gh_cutoff_nc,
+            gh_order=req.gh_order,
+            wiener_eps=req.wiener_eps,
         )
         corrected_map[idx] = res
         summaries.append({
@@ -270,6 +311,8 @@ def api_apply_correction(req: ApplyCorrectionRequest) -> dict:
             "area_ratio": res.area_ratio,
             "deltas_used": res.deltas_used,
             "weights_used": res.weights_used,
+            "gh_cutoff_nc_used": res.gh_cutoff_nc_used,
+            "auto_cutoff_nc": res.auto_cutoff_nc,
         })
 
     return {"applied": summaries, "state": get_state()}
@@ -292,8 +335,9 @@ def export_vamas() -> Response:
     for idx, blk in enumerate(main_ds.blocks):
         if idx in corrected_map:
             res = corrected_map[idx]
+            extra = f" nc={res.gh_cutoff_nc_used}" if res.gh_cutoff_nc_used is not None else ""
             note = (
-                f"DiffChargeCorr method={res.method} "
+                f"DiffChargeCorr method={res.method}{extra} "
                 f"deltas={res.deltas_used} weights={[round(w, 4) for w in res.weights_used]}"
             )
             new_blocks.append(blk.with_updated_counts(res.corrected_counts, note=note))
