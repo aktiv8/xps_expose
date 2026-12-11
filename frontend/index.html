@@ -1,0 +1,814 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XPS DeCharge — Differential Charging Correction Workbench</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #121933;
+      --panel-2: #182142;
+      --border: #26325b;
+      --text: #e6ecff;
+      --muted: #93a3cf;
+      --accent: #38bdf8;
+      --accent-2: #34d399;
+      --warn: #fbbf24;
+      --danger: #f87171;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 18px;
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .brand h1 {
+      font-size: 16px;
+      margin: 0;
+      font-weight: 600;
+      letter-spacing: -0.01em;
+    }
+    .badge {
+      font-size: 11px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(52, 211, 153, 0.14);
+      color: var(--accent-2);
+      border: 1px solid rgba(52, 211, 153, 0.35);
+    }
+    .badge.warn {
+      background: rgba(251, 191, 36, 0.12);
+      color: var(--warn);
+      border-color: rgba(251, 191, 36, 0.35);
+    }
+    .toolbar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+    button, .file-btn {
+      background: var(--panel-2);
+      color: var(--text);
+      border: 1px solid var(--border);
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      transition: border-color 0.15s, background 0.15s;
+    }
+    button:hover, .file-btn:hover {
+      border-color: var(--accent);
+      background: #1d2850;
+    }
+    button.primary {
+      background: #0284c7;
+      border-color: #0ea5e9;
+      color: #fff;
+    }
+    button.primary:hover { background: #0369a1; }
+    button.success {
+      background: #059669;
+      border-color: #10b981;
+      color: #fff;
+    }
+    button.success:hover { background: #047857; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    input[type="file"] { display: none; }
+
+    .workspace {
+      display: grid;
+      grid-template-columns: 350px 1fr;
+      flex: 1;
+      min-height: 0;
+    }
+    aside {
+      background: var(--panel);
+      border-right: 1px solid var(--border);
+      padding: 14px;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+    .card {
+      background: var(--panel-2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .card h2 {
+      margin: 0;
+      font-size: 12px;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      color: var(--muted);
+    }
+    label {
+      font-size: 12px;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    label.inline {
+      flex-direction: row;
+      align-items: center;
+      gap: 8px;
+      color: var(--text);
+      cursor: pointer;
+    }
+    select, input[type="number"], input[type="text"] {
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 5px;
+      padding: 6px 8px;
+      font-size: 12.5px;
+      width: 100%;
+    }
+    .row-2 {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .metrics {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+      font-size: 12px;
+    }
+    .metric-box {
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 7px 9px;
+    }
+    .metric-box .k { color: var(--muted); font-size: 11px; }
+    .metric-box .v { font-size: 14px; font-weight: 600; margin-top: 2px; }
+
+    main {
+      display: flex;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
+      padding: 12px;
+      gap: 12px;
+      overflow-y: auto;
+    }
+    .plot-card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .plot-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .plot-header h3 {
+      margin: 0;
+      font-size: 13.5px;
+      font-weight: 600;
+    }
+    .toggles {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 12px;
+    }
+    #mainPlot { width: 100%; height: 420px; }
+    .bottom-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 12px;
+    }
+    #kernelPlot, #txPlot { width: 100%; height: 220px; }
+    .status-bar {
+      font-size: 12px;
+      color: var(--muted);
+      padding: 6px 14px;
+      background: var(--panel);
+      border-top: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+    }
+    @media (max-width: 980px) {
+      .workspace { grid-template-columns: 1fr; overflow-y: auto; }
+      .bottom-grid { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>XPS DeCharge</h1>
+      <span class="badge" id="txBadge">No File Loaded</span>
+    </div>
+    <div class="toolbar">
+      <label class="file-btn">
+        Load VAMAS (.vms)
+        <input type="file" id="mainFileInput" accept=".vms,.txt" />
+      </label>
+      <label class="file-btn">
+        Load Separate Reference (.vms)
+        <input type="file" id="refFileInput" accept=".vms,.txt" />
+      </label>
+      <button id="demoBtn">Load Demo (Dom Conway TiO₂)</button>
+      <button id="exportVmsBtn" class="success" disabled>Save VAMAS (.vms)</button>
+      <button id="exportCsvBtn" disabled>Save Region CSV</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside>
+      <div class="card">
+        <h2>1. Spectra Selection</h2>
+        <label>
+          Target Spectrum (to inspect / correct)
+          <select id="targetSelect"></select>
+        </label>
+        <label>
+          Reference Spectrum ("Good" / Uncharged)
+          <select id="refSelect"></select>
+        </label>
+        <label class="inline">
+          <input type="checkbox" id="useCalibBe" checked />
+          Use CasaXPS Calibrated BE (if present)
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>2. Differential Charging Kernel</h2>
+        <label>
+          Estimation Mode
+          <select id="kernelMode">
+            <option value="two_component">Two-Component Shift (Δ₀ + Δ₁)</option>
+            <option value="continuous">Continuous Distribution (NNLS)</option>
+          </select>
+        </label>
+        <div class="row-2">
+          <label>
+            Min Shift (eV)
+            <input type="number" id="shiftMin" value="-4.5" step="0.1" />
+          </label>
+          <label>
+            Max Shift (eV)
+            <input type="number" id="shiftMax" value="4.5" step="0.1" />
+          </label>
+        </div>
+        <button id="estimateBtn" class="primary" disabled>Estimate Kernel from Reference</button>
+
+        <div class="row-2">
+          <label>
+            Charging Shift Δ (eV)
+            <input type="number" id="manualShift" value="-1.80" step="0.05" />
+          </label>
+          <label>
+            Charged Fraction (%)
+            <input type="number" id="manualFrac" value="8.0" step="0.5" min="0" max="95" />
+          </label>
+        </div>
+        <div class="metrics">
+          <div class="metric-box">
+            <div class="k">Fit R² (Kernel)</div>
+            <div class="v" id="kernelR2">—</div>
+          </div>
+          <div class="metric-box">
+            <div class="k">Primary Offset Δ₀</div>
+            <div class="v" id="primaryShift">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3. Deconvolution &amp; Apply</h2>
+        <label>
+          Correction Algorithm
+          <select id="methodSelect">
+            <option value="tikhonov_nnls">Tikhonov-Regularized NNLS</option>
+            <option value="richardson_lucy">Richardson-Lucy (Iterative)</option>
+            <option value="shift_subtract">2-Component Shift &amp; Subtract</option>
+          </select>
+        </label>
+        <div class="row-2">
+          <label id="regLabel">
+            Smoothness λ
+            <input type="number" id="regLambda" value="0.05" step="0.01" min="0.0001" />
+          </label>
+          <label id="rlLabel" style="display:none;">
+            RL Iterations
+            <input type="number" id="rlIter" value="25" step="1" min="1" max="200" />
+          </label>
+          <label class="inline" style="grid-column: 1 / -1;">
+            <input type="checkbox" id="perRegionFrac" checked />
+            Lock Δ across elements; fit per-region fraction when reference matches
+          </label>
+        </div>
+        <button id="applyOneBtn" class="primary" disabled>Apply to Selected Spectrum</button>
+        <button id="applySampleBtn" disabled>Apply to All Regions of Target Sample</button>
+        <button id="clearBtn" disabled>Reset Corrections</button>
+      </div>
+    </aside>
+
+    <main>
+      <div class="plot-card">
+        <div class="plot-header">
+          <h3 id="plotTitle">Spectrum Preview</h3>
+          <div class="toggles">
+            <label class="inline"><input type="checkbox" id="showRefToggle" checked /> Show Reference (scaled)</label>
+            <label class="inline"><input type="checkbox" id="showReconToggle" /> Show Kernel Fit / Recon</label>
+            <label class="inline"><input type="checkbox" id="showResidToggle" /> Show Residual</label>
+          </div>
+        </div>
+        <div id="mainPlot"></div>
+        <div class="metrics" style="grid-template-columns: repeat(4, 1fr);">
+          <div class="metric-box">
+            <div class="k">Recon R²</div>
+            <div class="v" id="corrR2">—</div>
+          </div>
+          <div class="metric-box">
+            <div class="k">Area Ratio (Corr/Orig)</div>
+            <div class="v" id="corrArea">—</div>
+          </div>
+          <div class="metric-box">
+            <div class="k">Calibration Offset</div>
+            <div class="v" id="calibInfo">—</div>
+          </div>
+          <div class="metric-box">
+            <div class="k">Transmission Column</div>
+            <div class="v" id="txInfo">—</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bottom-grid">
+        <div class="plot-card">
+          <div class="plot-header"><h3>Charging Kernel K(Δ)</h3></div>
+          <div id="kernelPlot"></div>
+        </div>
+        <div class="plot-card">
+          <div class="plot-header"><h3>Preserved Spectrometer Transmission</h3></div>
+          <div id="txPlot"></div>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <div class="status-bar">
+    <span id="statusText">Ready. Load a VAMAS (.vms) file or click "Load Demo (Dom Conway TiO₂)".</span>
+    <span>XPS DeCharge • ISO 14976 VAMAS &amp; CSV</span>
+  </div>
+
+  <script>
+    let appState = { main: null, reference: null, demo_available: false };
+    let currentKernel = { deltas: [0.0, -1.8], weights: [0.92, 0.08], primary_shift: 0.0, charged_shift: -1.8 };
+    let currentTargetData = null;
+    let currentRefData = null;
+    let lastKernelRecon = null;
+
+    const $ = (id) => document.getElementById(id);
+
+    function setStatus(msg) {
+      $("statusText").textContent = msg;
+    }
+
+    function updateMethodInputs() {
+      const m = $("methodSelect").value;
+      $("regLabel").style.display = m === "tikhonov_nnls" ? "flex" : "none";
+      $("rlLabel").style.display = m === "richardson_lucy" ? "flex" : "none";
+    }
+    $("methodSelect").addEventListener("change", updateMethodInputs);
+
+    async function fetchState() {
+      const res = await fetch("/api/state");
+      appState = await res.json();
+      renderSelectors();
+    }
+
+    function renderSelectors() {
+      const tSel = $("targetSelect");
+      const rSel = $("refSelect");
+      const prevT = tSel.value;
+      const prevR = rSel.value;
+      tSel.innerHTML = "";
+      rSel.innerHTML = "";
+
+      if (appState.main && appState.main.blocks.length > 0) {
+        appState.main.blocks.forEach((b) => {
+          const opt = document.createElement("option");
+          opt.value = String(b.index);
+          const tag = b.is_corrected ? " [✓ Corrected]" : "";
+          opt.textContent = `${b.sample_id} — ${b.block_id}${tag}`;
+          tSel.appendChild(opt);
+        });
+        // Default target to first block of 2NiPd if present
+        const niIdx = appState.main.blocks.findIndex(b => b.sample_id.toLowerCase().includes("nimpd") || b.sample_id.toLowerCase().includes("nipd"));
+        if (prevT && [...tSel.options].some(o => o.value === prevT)) {
+          tSel.value = prevT;
+        } else if (niIdx >= 0) {
+          tSel.value = String(niIdx);
+        }
+      }
+
+      // Reference options: separate reference file first, then main file blocks
+      if (appState.reference && appState.reference.blocks.length > 0) {
+        const grp = document.createElement("optgroup");
+        grp.label = `Separate Ref: ${appState.reference.filename}`;
+        appState.reference.blocks.forEach((b) => {
+          const opt = document.createElement("option");
+          opt.value = `reference:${b.index}`;
+          opt.textContent = `${b.sample_id} — ${b.block_id}`;
+          grp.appendChild(opt);
+        });
+        rSel.appendChild(grp);
+      }
+      if (appState.main && appState.main.blocks.length > 0) {
+        const grp = document.createElement("optgroup");
+        grp.label = `Main File: ${appState.main.filename}`;
+        appState.main.blocks.forEach((b) => {
+          const opt = document.createElement("option");
+          opt.value = `main:${b.index}`;
+          opt.textContent = `${b.sample_id} — ${b.block_id}`;
+          grp.appendChild(opt);
+        });
+        rSel.appendChild(grp);
+      }
+
+      if (prevR && [...rSel.options].some(o => o.value === prevR)) {
+        rSel.value = prevR;
+      } else {
+        autoMatchReference();
+      }
+
+      const hasMain = !!(appState.main && appState.main.blocks.length);
+      $("estimateBtn").disabled = !hasMain;
+      $("applyOneBtn").disabled = !hasMain;
+      $("applySampleBtn").disabled = !hasMain;
+      $("clearBtn").disabled = !hasMain;
+      $("exportVmsBtn").disabled = !hasMain;
+      $("exportCsvBtn").disabled = !hasMain;
+
+      if (hasMain) {
+        const txCount = appState.main.transmission_comments.length;
+        const anyTxCol = appState.main.blocks.some(b => b.has_transmission);
+        $("txBadge").textContent = (anyTxCol || txCount > 0)
+          ? `Transmission Preserved (${txCount} TXFN header fields)`
+          : "Loaded (No TX column)";
+        $("txBadge").className = (anyTxCol || txCount > 0) ? "badge" : "badge warn";
+        loadSelectedSpectra();
+      }
+    }
+
+    function autoMatchReference() {
+      const tIdx = parseInt($("targetSelect").value || "0", 10);
+      if (!appState.main) return;
+      const tBlk = appState.main.blocks[tIdx];
+      if (!tBlk) return;
+
+      // Prefer separate reference with matching block_id, else another sample in main with matching block_id
+      if (appState.reference) {
+        const m = appState.reference.blocks.find(b => b.block_id === tBlk.block_id);
+        if (m) { $("refSelect").value = `reference:${m.index}`; return; }
+      }
+      const mMain = appState.main.blocks.find(b => b.block_id === tBlk.block_id && b.sample_id !== tBlk.sample_id);
+      if (mMain) { $("refSelect").value = `main:${mMain.index}`; }
+    }
+
+    async function loadSelectedSpectra() {
+      const tIdx = $("targetSelect").value;
+      const rVal = $("refSelect").value;
+      const useCal = $("useCalibBe").checked;
+      if (tIdx === "") return;
+
+      const tRes = await fetch(`/api/block/main/${tIdx}?use_calibrated_be=${useCal}`);
+      currentTargetData = await tRes.json();
+
+      if (rVal) {
+        const [rSrc, rIdx] = rVal.split(":");
+        const rRes = await fetch(`/api/block/${rSrc}/${rIdx}?use_calibrated_be=${useCal}`);
+        currentRefData = await rRes.json();
+      } else {
+        currentRefData = null;
+      }
+      renderPlots();
+    }
+
+    function renderPlots() {
+      if (!currentTargetData) return;
+      const s = currentTargetData.summary;
+      $("plotTitle").textContent = `${s.sample_id} — ${s.block_id}`;
+      $("calibInfo").textContent = `${s.calib_offset >= 0 ? "+" : ""}${s.calib_offset.toFixed(3)} eV`;
+      $("txInfo").textContent = s.has_transmission ? "Present (Preserved)" : "None";
+
+      const traces = [{
+        x: currentTargetData.be,
+        y: currentTargetData.counts,
+        name: `Original (${s.sample_id})`,
+        type: "scatter",
+        mode: "lines",
+        line: { color: "#94a3b8", width: 1.8 }
+      }];
+
+      if ($("showRefToggle").checked && currentRefData) {
+        // Scale reference height to match target peak above baseline for visual comparison
+        const tY = currentTargetData.counts;
+        const rY = currentRefData.counts;
+        const tMin = Math.min(...tY), tMax = Math.max(...tY);
+        const rMin = Math.min(...rY), rMax = Math.max(...rY);
+        const scale = (rMax - rMin) > 0 ? (tMax - tMin) / (rMax - rMin) : 1;
+        const scaledR = rY.map(v => (v - rMin) * scale + tMin);
+        traces.push({
+          x: currentRefData.be,
+          y: scaledR,
+          name: `Reference (${currentRefData.summary.sample_id}, scaled)`,
+          type: "scatter",
+          mode: "lines",
+          line: { color: "#fbbf24", width: 1.5, dash: "dot" }
+        });
+      }
+
+      if (currentTargetData.corrected) {
+        const c = currentTargetData.corrected;
+        traces.push({
+          x: currentTargetData.be,
+          y: c.counts,
+          name: `Corrected (${c.method})`,
+          type: "scatter",
+          mode: "lines",
+          line: { color: "#34d399", width: 2.3 }
+        });
+        if ($("showReconToggle").checked) {
+          traces.push({
+            x: currentTargetData.be,
+            y: c.reconstructed,
+            name: "Forward Recon (K * Corrected)",
+            type: "scatter",
+            mode: "lines",
+            line: { color: "#38bdf8", width: 1.4, dash: "dash" }
+          });
+        }
+        if ($("showResidToggle").checked) {
+          traces.push({
+            x: currentTargetData.be,
+            y: c.residual,
+            name: "Residual",
+            type: "scatter",
+            mode: "lines",
+            line: { color: "#f87171", width: 1.2 }
+          });
+        }
+        $("corrR2").textContent = c.r2_reconstruction.toFixed(5);
+        $("corrArea").textContent = c.area_ratio.toFixed(4);
+      } else {
+        if ($("showReconToggle").checked && lastKernelRecon && lastKernelRecon.targetIdx === s.index) {
+          traces.push({
+            x: lastKernelRecon.be,
+            y: lastKernelRecon.counts,
+            name: "Kernel Fit (K * Ref)",
+            type: "scatter",
+            mode: "lines",
+            line: { color: "#38bdf8", width: 1.6, dash: "dash" }
+          });
+        }
+        $("corrR2").textContent = "—";
+        $("corrArea").textContent = "—";
+      }
+
+      const layoutBase = {
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "#0b1020",
+        font: { color: "#e6ecff", size: 11.5 },
+        margin: { l: 60, r: 20, t: 16, b: 44 },
+        xaxis: { title: "Binding Energy (eV)", autorange: "reversed", gridcolor: "#1e294d" },
+        yaxis: { title: "Counts", gridcolor: "#1e294d" },
+        legend: { orientation: "h", y: 1.12 }
+      };
+      Plotly.newPlot("mainPlot", traces, layoutBase, { responsive: true });
+
+      // Kernel plot
+      Plotly.newPlot("kernelPlot", [{
+        x: currentKernel.deltas,
+        y: currentKernel.weights.map(w => w * 100),
+        type: "bar",
+        marker: { color: "#38bdf8" },
+        width: 0.08
+      }], {
+        paper_bgcolor: "rgba(0,0,0,0)",
+        plot_bgcolor: "#0b1020",
+        font: { color: "#e6ecff", size: 11 },
+        margin: { l: 48, r: 16, t: 10, b: 38 },
+        xaxis: { title: "Shift Δ (eV)", gridcolor: "#1e294d" },
+        yaxis: { title: "Weight (%)", gridcolor: "#1e294d" }
+      }, { responsive: true });
+
+      // Transmission plot
+      if (currentTargetData.transmission) {
+        Plotly.newPlot("txPlot", [{
+          x: currentTargetData.be,
+          y: currentTargetData.transmission,
+          type: "scatter",
+          mode: "lines",
+          line: { color: "#a78bfa", width: 2 }
+        }], {
+          paper_bgcolor: "rgba(0,0,0,0)",
+          plot_bgcolor: "#0b1020",
+          font: { color: "#e6ecff", size: 11 },
+          margin: { l: 60, r: 16, t: 10, b: 38 },
+          xaxis: { title: "Binding Energy (eV)", autorange: "reversed", gridcolor: "#1e294d" },
+          yaxis: { title: "Transmission", gridcolor: "#1e294d" }
+        }, { responsive: true });
+      } else {
+        Plotly.purge("txPlot");
+      }
+    }
+
+    $("targetSelect").addEventListener("change", () => {
+      autoMatchReference();
+      loadSelectedSpectra();
+    });
+    $("refSelect").addEventListener("change", loadSelectedSpectra);
+    $("useCalibBe").addEventListener("change", loadSelectedSpectra);
+    $("showRefToggle").addEventListener("change", renderPlots);
+    $("showReconToggle").addEventListener("change", renderPlots);
+    $("showResidToggle").addEventListener("change", renderPlots);
+
+    $("demoBtn").addEventListener("click", async () => {
+      setStatus("Loading Dom Conway TiO2 demo VAMAS file...");
+      const res = await fetch("/api/load-demo", { method: "POST" });
+      appState = await res.json();
+      renderSelectors();
+      setStatus("Loaded Dom_Conway_TiO2_Sampels.vms (2AuPd TiO2 Fresh & 2NiPd TiO2 Fresh).");
+    });
+
+    $("mainFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      setStatus(`Uploading ${file.name}...`);
+      const res = await fetch("/api/upload", { method: "POST", body: fd });
+      appState = await res.json();
+      renderSelectors();
+      setStatus(`Loaded ${file.name}.`);
+    });
+
+    $("refFileInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const fd = new FormData();
+      fd.append("file", file);
+      setStatus(`Uploading reference ${file.name}...`);
+      const res = await fetch("/api/upload-reference", { method: "POST", body: fd });
+      appState = await res.json();
+      renderSelectors();
+      setStatus(`Loaded separate reference file: ${file.name}.`);
+    });
+
+    $("estimateBtn").addEventListener("click", async () => {
+      const tIdx = parseInt($("targetSelect").value, 10);
+      const [rSrc, rIdx] = $("refSelect").value.split(":");
+      setStatus("Estimating differential charging kernel...");
+      const res = await fetch("/api/estimate-kernel", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          ref_source: rSrc,
+          ref_index: parseInt(rIdx, 10),
+          target_index: tIdx,
+          kernel_mode: $("kernelMode").value,
+          shift_min: parseFloat($("shiftMin").value),
+          shift_max: parseFloat($("shiftMax").value),
+          use_calibrated_be: $("useCalibBe").checked
+        })
+      });
+      const data = await res.json();
+      currentKernel = data;
+      $("manualShift").value = data.charged_shift.toFixed(3);
+      $("manualFrac").value = (data.charged_fraction * 100).toFixed(2);
+      $("kernelR2").textContent = data.r2.toFixed(5);
+      $("primaryShift").textContent = `${data.primary_shift >= 0 ? "+" : ""}${data.primary_shift.toFixed(3)} eV`;
+      lastKernelRecon = { targetIdx: tIdx, be: data.reconstructed_be, counts: data.reconstructed_counts };
+      $("showReconToggle").checked = true;
+      renderPlots();
+      setStatus(`Kernel estimated: Δ = ${data.charged_shift.toFixed(3)} eV, charged fraction = ${(data.charged_fraction*100).toFixed(1)}%, R² = ${data.r2.toFixed(5)}.`);
+    });
+
+    function getActiveKernel() {
+      // If user edited manual inputs in two-component mode, respect them
+      if ($("kernelMode").value === "two_component") {
+        const d1 = parseFloat($("manualShift").value);
+        const f = Math.min(0.95, Math.max(0.0, parseFloat($("manualFrac").value) / 100.0));
+        const d0 = currentKernel.primary_shift || 0.0;
+        return {
+          deltas: [d0, d0 + d1],
+          weights: [1.0 - f, f],
+          primary_shift: d0,
+          charged_shift: d1
+        };
+      }
+      return {
+        deltas: currentKernel.deltas,
+        weights: currentKernel.weights,
+        primary_shift: currentKernel.primary_shift,
+        charged_shift: currentKernel.charged_shift
+      };
+    }
+
+    async function applyToIndices(indices) {
+      const k = getActiveKernel();
+      const [rSrc, rIdx] = ($("refSelect").value || "main:0").split(":");
+      const refSampleId = currentRefData ? currentRefData.summary.sample_id : null;
+      setStatus(`Applying ${$("methodSelect").value} correction to ${indices.length} block(s)...`);
+      const res = await fetch("/api/apply-correction", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          target_indices: indices,
+          deltas: k.deltas,
+          weights: k.weights,
+          method: $("methodSelect").value,
+          reg_lambda: parseFloat($("regLambda").value),
+          rl_iterations: parseInt($("rlIter").value, 10),
+          use_calibrated_be: $("useCalibBe").checked,
+          per_region_fraction: $("perRegionFrac").checked,
+          ref_source: rSrc,
+          ref_sample_id: refSampleId,
+          primary_shift: k.primary_shift,
+          charged_shift: k.charged_shift
+        })
+      });
+      const data = await res.json();
+      appState = data.state;
+      renderSelectors();
+      setStatus(`Applied correction to ${data.applied.length} block(s). Ready to inspect or export.`);
+    }
+
+    $("applyOneBtn").addEventListener("click", () => {
+      applyToIndices([parseInt($("targetSelect").value, 10)]);
+    });
+
+    $("applySampleBtn").addEventListener("click", () => {
+      if (!currentTargetData) return;
+      const sampleId = currentTargetData.summary.sample_id;
+      const indices = appState.main.blocks
+        .filter(b => b.sample_id === sampleId)
+        .map(b => b.index);
+      applyToIndices(indices);
+    });
+
+    $("clearBtn").addEventListener("click", async () => {
+      const res = await fetch("/api/clear-corrections", { method: "POST" });
+      appState = await res.json();
+      renderSelectors();
+      setStatus("Cleared all corrections.");
+    });
+
+    $("exportVmsBtn").addEventListener("click", () => {
+      window.location.href = "/api/export/vamas";
+    });
+
+    $("exportCsvBtn").addEventListener("click", () => {
+      const idx = $("targetSelect").value;
+      window.location.href = `/api/export/csv/${idx}`;
+    });
+
+    fetchState();
+  </script>
+</body>
+</html>

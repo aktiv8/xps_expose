@@ -1,0 +1,749 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>XPS DeCharge — Differential Charging Workbench</title>
+  <script src="https://cdn.plot.ly/plotly-2.35.2.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1020; --panel: #121933; --panel-2: #182142; --border: #26325b;
+      --text: #e6ecff; --muted: #93a3cf; --accent: #38bdf8; --accent-2: #34d399; --warn: #fbbf24;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg); color: var(--text); display: flex; flex-direction: column; min-height: 100vh;
+    }
+    header {
+      display: flex; align-items: center; justify-content: space-between; padding: 10px 18px;
+      background: var(--panel); border-bottom: 1px solid var(--border); gap: 12px; flex-wrap: wrap;
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .brand h1 { font-size: 16px; margin: 0; font-weight: 600; }
+    .badge {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px;
+      background: rgba(52, 211, 153, 0.14); color: var(--accent-2); border: 1px solid rgba(52, 211, 153, 0.35);
+    }
+    .badge.warn { background: rgba(251, 191, 36, 0.12); color: var(--warn); border-color: rgba(251, 191, 36, 0.35); }
+    .toolbar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    button, .file-btn {
+      background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+      padding: 6px 12px; border-radius: 6px; font-size: 12.5px; font-weight: 500; cursor: pointer;
+      display: inline-flex; align-items: center; gap: 6px;
+    }
+    button:hover, .file-btn:hover { border-color: var(--accent); background: #1d2850; }
+    button.primary { background: #0284c7; border-color: #0ea5e9; color: #fff; }
+    button.success { background: #059669; border-color: #10b981; color: #fff; }
+    button:disabled { opacity: 0.45; cursor: not-allowed; }
+    input[type="file"] { display: none; }
+    .workspace { display: grid; grid-template-columns: 340px 1fr; flex: 1; }
+    aside {
+      background: var(--panel); border-right: 1px solid var(--border); padding: 14px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .card {
+      background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px;
+      padding: 12px; display: flex; flex-direction: column; gap: 10px;
+    }
+    .card h2 { margin: 0; font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+    label { font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+    label.inline { flex-direction: row; align-items: center; gap: 8px; color: var(--text); cursor: pointer; }
+    select, input[type="number"] {
+      background: var(--bg); color: var(--text); border: 1px solid var(--border);
+      border-radius: 5px; padding: 6px 8px; font-size: 12.5px; width: 100%;
+    }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+    .metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; font-size: 12px; }
+    .metric-box { background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 7px 9px; }
+    .metric-box .k { color: var(--muted); font-size: 11px; }
+    .metric-box .v { font-size: 14px; font-weight: 600; margin-top: 2px; }
+    main { display: flex; flex-direction: column; min-width: 0; padding: 12px; gap: 12px; }
+    .plot-card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 8px;
+      padding: 10px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .plot-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+    .plot-header h3 { margin: 0; font-size: 13.5px; font-weight: 600; }
+    .toggles { display: flex; align-items: center; gap: 12px; font-size: 12px; }
+    #mainPlot { width: 100%; height: 400px; }
+    .bottom-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    #kernelPlot, #txPlot { width: 100%; height: 220px; }
+    .status-bar {
+      font-size: 12px; color: var(--muted); padding: 6px 14px; background: var(--panel);
+      border-top: 1px solid var(--border); display: flex; justify-content: space-between;
+    }
+    @media (max-width: 960px) { .workspace { grid-template-columns: 1fr; } .bottom-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1>XPS DeCharge (Standalone)</h1>
+      <span class="badge" id="txBadge">Loading Demo...</span>
+    </div>
+    <div class="toolbar">
+      <label class="file-btn">Load VAMAS (.vms)<input type="file" id="mainFileInput" accept=".vms,.txt" /></label>
+      <label class="file-btn">Load Separate Reference (.vms)<input type="file" id="refFileInput" accept=".vms,.txt" /></label>
+      <button id="demoBtn">Reload Demo (Dom Conway TiO₂)</button>
+      <button id="exportVmsBtn" class="success">Save VAMAS (.vms)</button>
+      <button id="exportCsvBtn">Save Region CSV</button>
+    </div>
+  </header>
+
+  <div class="workspace">
+    <aside>
+      <div class="card">
+        <h2>1. Spectra Selection</h2>
+        <label>Target Spectrum<select id="targetSelect"></select></label>
+        <label>Reference Spectrum ("Good")<select id="refSelect"></select></label>
+        <label class="inline"><input type="checkbox" id="useCalibBe" checked /> Use CasaXPS Calibrated BE</label>
+      </div>
+
+      <div class="card">
+        <h2>2. Differential Charging Kernel</h2>
+        <div class="row-2">
+          <label>Min Shift (eV)<input type="number" id="shiftMin" value="-4.5" step="0.1" /></label>
+          <label>Max Shift (eV)<input type="number" id="shiftMax" value="4.5" step="0.1" /></label>
+        </div>
+        <button id="estimateBtn" class="primary">Estimate Kernel from Reference</button>
+        <div class="row-2">
+          <label>Charging Shift Δ (eV)<input type="number" id="manualShift" value="-1.88" step="0.05" /></label>
+          <label>Charged Fraction (%)<input type="number" id="manualFrac" value="8.0" step="0.5" min="0" max="95" /></label>
+        </div>
+        <div class="metrics">
+          <div class="metric-box"><div class="k">Fit R² (Kernel)</div><div class="v" id="kernelR2">—</div></div>
+          <div class="metric-box"><div class="k">Primary Offset Δ₀</div><div class="v" id="primaryShift">—</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>3. Deconvolution &amp; Apply</h2>
+        <label>Algorithm
+          <select id="methodSelect">
+            <option value="tikhonov">Tikhonov Smoothness Deconvolution</option>
+            <option value="richardson_lucy">Richardson-Lucy (Iterative)</option>
+            <option value="shift_subtract">2-Component Shift &amp; Subtract</option>
+          </select>
+        </label>
+        <div class="row-2">
+          <label id="regLabel">Smoothness λ<input type="number" id="regLambda" value="0.05" step="0.01" min="0.0001" /></label>
+          <label id="rlLabel" style="display:none;">RL Iterations<input type="number" id="rlIter" value="25" step="1" min="1" max="200" /></label>
+        </div>
+        <label class="inline"><input type="checkbox" id="perRegionFrac" checked /> Lock Δ across elements; fit per-region fraction when reference matches</label>
+        <button id="applyOneBtn" class="primary">Apply to Selected Spectrum</button>
+        <button id="applySampleBtn">Apply to All Regions of Target Sample</button>
+        <button id="clearBtn">Reset Corrections</button>
+      </div>
+    </aside>
+
+    <main>
+      <div class="plot-card">
+        <div class="plot-header">
+          <h3 id="plotTitle">Spectrum Preview</h3>
+          <div class="toggles">
+            <label class="inline"><input type="checkbox" id="showRefToggle" checked /> Show Reference (scaled)</label>
+            <label class="inline"><input type="checkbox" id="showReconToggle" /> Show Recon</label>
+            <label class="inline"><input type="checkbox" id="showResidToggle" /> Show Residual</label>
+          </div>
+        </div>
+        <div id="mainPlot"></div>
+        <div class="metrics" style="grid-template-columns: repeat(4, 1fr);">
+          <div class="metric-box"><div class="k">Recon R²</div><div class="v" id="corrR2">—</div></div>
+          <div class="metric-box"><div class="k">Area Ratio</div><div class="v" id="corrArea">—</div></div>
+          <div class="metric-box"><div class="k">Calib Offset</div><div class="v" id="calibInfo">—</div></div>
+          <div class="metric-box"><div class="k">Transmission</div><div class="v" id="txInfo">—</div></div>
+        </div>
+      </div>
+
+      <div class="bottom-grid">
+        <div class="plot-card"><div class="plot-header"><h3>Charging Kernel K(Δ)</h3></div><div id="kernelPlot"></div></div>
+        <div class="plot-card"><div class="plot-header"><h3>Preserved Spectrometer Transmission</h3></div><div id="txPlot"></div></div>
+      </div>
+    </main>
+  </div>
+
+  <div class="status-bar">
+    <span id="statusText">Ready.</span>
+    <span>XPS DeCharge • Standalone Browser Edition • Zero Server Required</span>
+  </div>
+
+  <script>
+    const DEMO_VMS_TEXT = "VAMAS Surface Chemical Analysis Standard Data Transfer Format 1988 May 4\nNot Specified\nNot Specified\nNot Specified\nNot Specified\n65\nCasa Info Follows CasaXPS Version 2.3.27PR5.6\n0\n;Dump of DataSpace 'E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\Deg\\Au4f Scan.VGD'\nDS_EXT_SUPROPID_TITLE       : VT_BSTR = 'Au4f Scan'\nDS_EXT_SUPROPID_SUBJECT     : VT_BSTR = '20261015'\nFileDesc:20261015\nDS_EXT_SUPROPID_AUTHOR      : VT_BSTR = 'engineer'\nDS_EXT_SUPROPID_COMMENTS    : VT_BSTR = ''\nDS_EXT_SUPROPID_CREATED     : VT_DATE = 15/10/2026   08:56:41\nDS_EXT_SUPROPID_SAVED       : VT_DATE = 15/10/2026   23:49:47\nDS_GEPROPID_INSTRUMENT                      : VT_BSTR = 'K-Alpha+'\nDS_GEPROPID_SOURCE_TYPE                     : VT_I4   = 1\nDS_GEPROPID_GUID                            : VT_BSTR = '{F3DF52E8-F7EE-4B14-842F-36CC4D54234C}'\nDS_GEPROPID_SOURCE_GUID                     : VT_BSTR = '{F3DF52E8-F7EE-4B14-842F-36CC4D54234C}'\nDS_GEPROPID_EXPT_RUN_GUID                   : VT_BSTR = '{7A99837B-CDE5-4456-85CB-82DC48C4D9E1}'\nDS_GEPROPID_VALUE_TYPE                      : VT_I4   = 11\nDS_GEPROPID_VALUE_LABEL                     : VT_BSTR = 'Counts'\nDS_GEPROPID_VALUE_SYMBOL                    : VT_BSTR = 'C'\nDS_GEPROPID_VALUE_UNIT                      : VT_BSTR = ''\nDS_DATASTORAGEID_DATA_STORAGE_METHOD        : VT_I4   = 0\nDS_SOPROPID_STYPE                           : VT_I4   = 10\nDS_SOPROPID_MONO                            : VT_BOOL = True\nDS_SOPROPID_ENERGY                          : VT_R4   = 1486.680054\nDS_SOPROPID_VOLTAGE                         : VT_R4   = 12000.000000\nDS_SOPROPID_CURRENT                         : VT_R4   = 0.006000\nDS_SOPROPID_WIDTH                           : VT_R4   = 400.000000\nDS_SOPROPID_LENGTH                          : VT_R4   = 400.000000\nDS_SOPROPID_GUN                             : VT_I2   = 9\nDS_STPROPID_POS_X                           : VT_I4   = 11990500\nDS_STPROPID_POS_Y                           : VT_I4   = 43692100\nDS_STPROPID_POS_Z                           : VT_I4   = 32334600\nDS_STPROPID_POS_TILT                        : VT_I4   = 0\nDS_STPROPID_POS_AZIM                        : VT_I4   = 0\nDS_ACPROPID_START_TIME                      : VT_DATE = 15/10/2026   19:35:51\nDS_ACPROPID_END_TIME                        : VT_DATE = 15/10/2026   23:49:47\nDS_ACPROPID_ACQ_TIME                        : VT_R4   = 0.050000\nDS_ACPROPID_PERIODS                         : VT_I4   = 20\nDS_ACPROPID_MODE                            : VT_I2   = 2\nDS_ACPROPID_DIRECTION                       : VT_I2   = 1\nDS_ACPROPID_SIG_COMP                        : VT_BOOL = True\nDS_ACPROPID_EV_SCALE                        : VT_I2   = 1\nDS_SOURCE_FLOODGUNPROPID_CURRENT            : VT_R4   = 200.000000\nDS_SOURCE_FLOODGUNPROPID_ENERGY             : VT_R4   = 1.500000\nDS_SOURCE_FLOODGUNPROPID_DESCRIPTION        : VT_BSTR = 'Default FG03 mode'\nDS_ANPROPID_MODE                            : VT_I2   = 1\nDS_ANPROPID_PASS                            : VT_R4   = 50.000000\nDS_ANPROPID_WORK_FTN                        : VT_R4   = 4.200000\nDS_ANPROPID_LENS_MODE_NAME                  : VT_BSTR = 'Standard'\nDS_ANPROPID_TXFN_COEFFS                     : VT_I4   = 4\nDS_ANPROPID_TXFN_REMOVED                    : VT_BOOL = True\nDS_ANPROPID_TXFN_COEFF[0]                        : VT_R4   = 4.204730\nDS_ANPROPID_TXFN_COEFF[1]                        : VT_R4   = 0.742047\nDS_ANPROPID_TXFN_COEFF[2]                        : VT_R4   = -0.614785\nDS_ANPROPID_TXFN_COEFF[3]                        : VT_R4   = 0.059995\n;Dump of DataSpace 'E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\Deg\\C1s Scan.VGD'\n;Dump of DataSpace 'E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\Deg\\Co2p Scan.VGD'\n;Dump of DataSpace 'E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\Deg\\Ni2p Scan.VGD'\n;Dump of DataSpace 'E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\Deg\\O1s Scan.VGD'\n;Dump of DataSpace 'E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\Deg\\Pd3d Scan.VGD'\n;Dump of DataSpace 'E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\Deg\\Ti2p Scan.VGD'\n;Dump of DataSpace 'E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\Deg\\XPS Survey.VGD'\n;Dump of DataSpace 'E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\Deg\\Zn2p Scan.VGD'\nSourceAnalyserAngle: Not Specified\nCasaRowLabel:2AuPd TiO2 Fresh\nCasaRowLabel:2NiPd TiO2 Fresh\nNORM\nREGULAR\n4\n1\nExp Variable\nd\n0\n0\n0\n0\n8\nC1s Scan\n2AuPd TiO2 Fresh\n2026\n10\n15\n8\n56\n39\n0\n18\nCasa Info Follows\n1\nCalib M = 457.26 A = 458.7 BE ADD\n0\n1\nCASA region (*C 1s*) (*Shirley*) 1195.7176 1209.229 1 5 0 0 0 -450 0 0 (*C 1s*) 12.011 0 1\n3\nCASA comp (*C 1s*) (*LA(50)*) Area 38872.371 1e-20 715481.99 -1 1 MFWHM 1.5029652 0.4 1.85 -1 1 Position 1202.0265 1195.7176 1209.229 -1 1 RSF 1 MASS 12.011 INDEX -1 (*C 1s*) CONST (**) UNCORRECTEDRSF 1\nCASA comp (*C 1s*) (*LA(50)*) Area 3883.4416 1e-20 715481.99 -1 1 MFWHM 1.5029652 0.74 18.5 0 1 Position 1200.4186 1199.9273 1200.9273 -1 1 RSF 1 MASS 12.011 INDEX -1 (*C 1s*) CONST (**) UNCORRECTEDRSF 1\nCASA comp (*C 1s*) (*LA(50)*) Area 3007.6088 1e-20 508657.36 -1 1 MFWHM 1.5029652 0.55171094 13.792774 0 1 Position 1197.9602 1195.7176 1209.229 -1 1 RSF 1 MASS 12.011 INDEX -1 (*C 1s*) CONST (**) UNCORRECTEDRSF 1\nfresh.vms Dir:E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\\n2AuPd TiO2 Fresh X Y [47886.6 , 19965.3]\nX-ray spot-size: 400 um by 400 um\n20261015\nLENS_MODE_NAME : Standard:  15/10/2026   08:56:39\nDefault FG03 mode\nF/G Current:  200.000000 F/G Energy:  1.500000\nC:\\Users\\David\\OneDrive - Cardiff University\\XPS Data\\Dominic Conway\\Thermo\\20261015\\20261015 dominic conway (thermo) Ti2p Calibrated .vms\nXPS\n1\nKA1486\n1486.68\n72\n1e+37\n1e+37\n1e+37\n1e+37\nFAT\n50\n1e+37\n4.2\n1e+37\n1e+37\n1e+37\n1e+37\n1e+37\nC 1s\n\n-1\nKinetic Energy\neV\n1186.6\n0.1\n2\nCounts\nd\nTransmission\nd\npulse counting\n0.05\n10\n1e+37\n1e+37\n1e+37\n1e+37\n3\nMFP Exponent\nd\n-0.6\nESCAPE DEPTH TYPE\nd\n5\nPROPAGATION_CONVERGED\nd\n1\n502\n0\n1\n0\n1\n3468.89\n8268.88\n3492.56\n8268.46\n3469.49\n8268.04\n3505.88\n8267.61\n3408.25\n8267.19\n3493.6\n8266.76\n3481.26\n8266.34\n3523.91\n8265.92\n3420.07\n8265.49\n3349.66\n8265.07\n3462.43\n8264.64\n3492.92\n8264.22\n3445.84\n8263.8\n3559.64\n8263.37\n3611.49\n8262.95\n3430.98\n8262.53\n3474.25\n8262.1\n3409.73\n8261.68\n3397.48\n8261.26\n3515.13\n8260.83\n3449.44\n8260.41\n3413.39\n8259.99\n3447.18\n8259.56\n3395.9\n8259.14\n3501.75\n8258.72\n3375.37\n8258.29\n3471.38\n8257.87\n3448.86\n8257.45\n3475.03\n8257.02\n3386.34\n8256.6\n3424.03\n8256.18\n3452.63\n8255.76\n3447.82\n8255.33\n3437.78\n8254.91\n3409.62\n8254.49\n3365.76\n8254.06\n3394.22\n8253.64\n3457.42\n8253.22\n3514.8\n8252.8\n3458.6\n8252.37\n3339.24\n8251.95\n3397.39\n8251.53\n3310.18\n8251.11\n3322.63\n8250.68\n3341.04\n8250.26\n3273.56\n8249.84\n3344.97\n8249.42\n3345.21\n8248.99\n3421.78\n8248.57\n3306.99\n8248.15\n3367.87\n8247.73\n3353.95\n8247.31\n3442.79\n8246.88\n3318.03\n8246.46\n3303.87\n8246.04\n3322.82\n8245.62\n3303.01\n8245.2\n3315.16\n8244.77\n3333.27\n8244.35\n3236.26\n8243.93\n3352.38\n8243.51\n3368.59\n8243.09\n3333.01\n8242.66\n3368.3\n8242.24\n3328.75\n8241.82\n3301.48\n8241.4\n3368.72\n8240.98\n3259.21\n8240.56\n3408.04\n8240.13\n3399.88\n8239.71\n3268.25\n8239.29\n3213.7\n8238.87\n3366.57\n8238.45\n3372.31\n8238.03\n3247.21\n8237.61\n3314.11\n8237.19\n3327.23\n8236.76\n3270.96\n8236.34\n3242.96\n8235.92\n3344.27\n8235.5\n3239.59\n8235.08\n3217.01\n8234.66\n3303.86\n8234.24\n3237.2\n8233.82\n3262.73\n8233.4\n3235.99\n8232.98\n3223.94\n8232.55\n3158.49\n8232.13\n3283.43\n8231.71\n3262.59\n8231.29\n3296.44\n8230.87\n3255.75\n8230.45\n3192.37\n8230.03\n3219.96\n8229.61\n3261.45\n8229.19\n3244.97\n8228.77\n3247.27\n8228.35\n3196.7\n8227.93\n3158.16\n8227.51\n3259.27\n8227.09\n3219.78\n8226.67\n3229.74\n8226.25\n3212.37\n8225.83\n3269.59\n8225.41\n3263.2\n8224.99\n3377.4\n8224.57\n3251.3\n8224.15\n3239.27\n8223.73\n3326.37\n8223.31\n3248.84\n8222.89\n3330.64\n8222.47\n3421.16\n8222.05\n3429.15\n8221.63\n3394.89\n8221.21\n3373.02\n8220.79\n3395.61\n8220.37\n3415.03\n8219.95\n3567.23\n8219.53\n3609.9\n8219.11\n3661.81\n8218.69\n3691.5\n8218.27\n3795.8\n8217.85\n3883.38\n8217.43\n4092.38\n8217.01\n4101.7\n8216.59\n4096.48\n8216.17\n4116.66\n8215.75\n4126.05\n8215.34\n4229.87\n8214.92\n4107.46\n8214.5\n4194.14\n8214.08\n4138.83\n8213.66\n4130.98\n8213.24\n3930.53\n8212.82\n3961.48\n8212.4\n3877.47\n8211.98\n3868.57\n8211.56\n3783.49\n8211.15\n3736.7\n8210.73\n3742.9\n8210.31\n3698.6\n8209.89\n3765.41\n8209.47\n3714.92\n8209.05\n3889.45\n8208.63\n3987.63\n8208.21\n4131.54\n8207.8\n4127.03\n8207.38\n4187.46\n8206.96\n4420.65\n8206.54\n4543.72\n8206.12\n4698.35\n8205.7\n4883.8\n8205.29\n5005.27\n8204.87\n5235.39\n8204.45\n5516.1\n8204.03\n5695.42\n8203.61\n6047.88\n8203.19\n6341.25\n8202.78\n6749.1\n8202.36\n7511.96\n8201.94\n8332.92\n8201.52\n9318.21\n8201.1\n10166.9\n8200.69\n10873.4\n8200.27\n11892.6\n8199.85\n12807.9\n8199.43\n13552.4\n8199.02\n14204.2\n8198.6\n14283.5\n8198.18\n14381.8\n8197.76\n14355.6\n8197.34\n13715.5\n8196.93\n12701.5\n8196.51\n11857.7\n8196.09\n10764.6\n8195.67\n9787.59\n8195.26\n8784.78\n8194.84\n7764.17\n8194.42\n6901.51\n8194.01\n6163.82\n8193.59\n5497.39\n8193.17\n4803.8\n8192.75\n4568.7\n8192.34\n4105.69\n8191.92\n3965.47\n8191.5\n3633.13\n8191.09\n3598.59\n8190.67\n3509.14\n8190.25\n3372.96\n8189.83\n3269.44\n8189.42\n3205.75\n8189\n3092.28\n8188.58\n3207.29\n8188.17\n3134.65\n8187.75\n3083.96\n8187.33\n3013.25\n8186.92\n2921.8\n8186.5\n2917.34\n8186.08\n3017.01\n8185.67\n2996.98\n8185.25\n2921.95\n8184.83\n2974.92\n8184.42\n3008.95\n8184\n2928.18\n8183.59\n2997.45\n8183.17\n2956\n8182.75\n2965.7\n8182.34\n2950.1\n8181.92\n2874.48\n8181.5\n2837.77\n8181.09\n2903.1\n8180.67\n2926.32\n8180.26\n2950.83\n8179.84\n3004.27\n8179.42\n2959.45\n8179.01\n2929.06\n8178.59\n2992.71\n8178.18\n2900\n8177.76\n2985.93\n8177.35\n2964.75\n8176.93\n2880.35\n8176.51\n2883.08\n8176.1\n2931.9\n8175.68\n2911.59\n8175.27\n2826.4\n8174.85\n2933.67\n8174.44\n2859.86\n8174.02\n2897.15\n8173.61\n2971.96\n8173.19\n2934.87\n8172.77\n2895.52\n8172.36\n2850.63\n8171.94\n2900.29\n8171.53\n2873.46\n8171.11\n2892.61\n8170.7\n2892.59\n8170.28\n2869.91\n8169.87\n2891.85\n8169.45\n2819.81\n8169.04\n2878.16\n8168.62\n2887.58\n8168.21\n2897.96\n8167.79\n2980.3\n8167.38\n2969.25\n8166.96\n2935.46\n8166.55\n2932.16\n8166.13\n2795.87\n8165.72\n2856.45\n8165.3\n2886.71\n8164.89\n2836.51\n8164.48\n2804.73\n8164.06\nO1s Scan\n2AuPd TiO2 Fresh\n2026\n10\n15\n8\n56\n39\n0\n15\nCasa Info Follows\n1\nCalib M = 457.26 A = 458.7 BE ADD\n0\n1\nCASA region (*O 1s*) (*Shirley*) 948.19509 961.49448 2.93 5 0 0 0 -450 0 0 (*O 1s*) 15.9994 0 2.93\n0\nfresh.vms Dir:E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\\n2AuPd TiO2 Fresh X Y [47886.6 , 19965.3]\nX-ray spot-size: 400 um by 400 um\n20261015\nLENS_MODE_NAME : Standard:  15/10/2026   08:56:39\nDefault FG03 mode\nF/G Current:  200.000000 F/G Energy:  1.500000\nC:\\Users\\David\\OneDrive - Cardiff University\\XPS Data\\Dominic Conway\\Thermo\\20261015\\20261015 dominic conway (thermo) Ti2p Calibrated .vms\nXPS\n1\nKA1486\n1486.68\n72\n1e+37\n1e+37\n1e+37\n1e+37\nFAT\n50\n1e+37\n4.2\n1e+37\n1e+37\n1e+37\n1e+37\n1e+37\nO 1s\n\n-1\nKinetic Energy\neV\n941.6\n0.1\n2\nCounts\nd\nTransmission\nd\npulse counting\n0.05\n10\n1e+37\n1e+37\n1e+37\n1e+37\n2\nMFP Exponent\nd\n-0.6\nESCAPE DEPTH TYPE\nd\n5\n502\n0\n1\n0\n1\n30345.9\n9436.38\n30269.7\n9435.84\n30122\n9435.31\n30253.3\n9434.77\n29947.7\n9434.24\n30487.9\n9433.71\n30197.7\n9433.17\n30062.8\n9432.64\n30303.3\n9432.1\n30292.2\n9431.57\n30549.6\n9431.04\n30470.3\n9430.5\n30176.3\n9429.97\n30392.4\n9429.44\n30518.2\n9428.9\n30544.8\n9428.37\n30762.6\n9427.84\n30553.2\n9427.3\n30800.4\n9426.77\n30803.4\n9426.24\n31010.7\n9425.7\n30958.7\n9425.17\n31238.7\n9424.64\n31330.1\n9424.1\n31069.6\n9423.57\n30905.9\n9423.04\n31317.8\n9422.51\n30915\n9421.97\n31098.7\n9421.44\n30922.6\n9420.91\n30889.2\n9420.37\n30858.8\n9419.84\n30843.4\n9419.31\n30879\n9418.78\n30638.7\n9418.24\n30526.1\n9417.71\n30562.6\n9417.18\n30444.7\n9416.65\n30559.6\n9416.12\n30594.1\n9415.58\n29939.8\n9415.05\n30265\n9414.52\n29964.6\n9413.99\n30511.1\n9413.45\n30217.1\n9412.92\n30224.5\n9412.39\n30263.2\n9411.86\n30248\n9411.33\n30163.2\n9410.8\n30126\n9410.26\n29820.7\n9409.73\n29803.4\n9409.2\n29358.3\n9408.67\n29585.2\n9408.14\n29006.9\n9407.61\n28664.4\n9407.08\n28810.4\n9406.54\n28704.6\n9406.01\n28121.9\n9405.48\n28044.5\n9404.95\n27850.1\n9404.42\n27603.8\n9403.89\n27331.8\n9403.36\n26762.9\n9402.83\n26681.7\n9402.3\n26672.4\n9401.76\n26671.1\n9401.23\n26411.3\n9400.7\n26328\n9400.17\n26042.3\n9399.64\n25985.3\n9399.11\n25530.3\n9398.58\n25405.3\n9398.05\n25437.4\n9397.52\n25620.7\n9396.99\n25388.3\n9396.46\n25290.8\n9395.93\n24971.1\n9395.4\n25152.5\n9394.87\n25108.5\n9394.34\n25189.6\n9393.81\n25007.5\n9393.28\n24814.8\n9392.75\n24839.9\n9392.22\n24935.8\n9391.69\n24664.5\n9391.16\n24760.8\n9390.63\n24610.8\n9390.1\n24595.4\n9389.57\n24484.5\n9389.04\n24750.2\n9388.51\n24745.1\n9387.98\n24691.9\n9387.45\n24644\n9386.92\n24722.1\n9386.39\n24743.5\n9385.86\n25028.1\n9385.33\n25017.5\n9384.8\n24846\n9384.28\n25112.3\n9383.75\n25000.1\n9383.22\n24990.9\n9382.69\n25226.5\n9382.16\n25376.4\n9381.63\n25404.8\n9381.1\n25292.6\n9380.57\n25137.6\n9380.04\n25341.6\n9379.52\n25416.3\n9378.99\n25357.5\n9378.46\n25116.1\n9377.93\n25336.4\n9377.4\n25045.2\n9376.87\n24838.5\n9376.34\n24899.1\n9375.82\n25055.5\n9375.29\n24810.5\n9374.76\n24512\n9374.23\n24657.2\n9373.7\n24678.9\n9373.17\n24941.8\n9372.65\n24555.5\n9372.12\n24586.5\n9371.59\n24461.8\n9371.06\n24522.5\n9370.54\n24356.1\n9370.01\n24669.5\n9369.48\n24970.9\n9368.95\n24893\n9368.42\n25042.3\n9367.9\n25134.6\n9367.37\n25444\n9366.84\n25978.8\n9366.31\n25852\n9365.79\n26104.3\n9365.26\n26874.1\n9364.73\n27019.5\n9364.2\n27815.8\n9363.68\n27977.2\n9363.15\n29040.5\n9362.62\n29424.2\n9362.1\n30012.7\n9361.57\n30900.8\n9361.04\n31074.5\n9360.52\n31900.3\n9359.99\n32938\n9359.46\n33390.2\n9358.94\n34204.8\n9358.41\n34499.3\n9357.88\n35506.2\n9357.36\n36259.5\n9356.83\n37551.4\n9356.3\n39101.2\n9355.78\n41079.9\n9355.25\n44447.7\n9354.72\n48337\n9354.2\n54191.9\n9353.67\n61275.6\n9353.14\n70216.1\n9352.62\n80907.7\n9352.09\n93637.4\n9351.57\n106657\n9351.04\n118443\n9350.51\n129086\n9349.99\n138352\n9349.46\n142098\n9348.94\n142843\n9348.41\n138564\n9347.89\n129842\n9347.36\n117632\n9346.83\n103943\n9346.31\n89233.9\n9345.78\n75411\n9345.26\n62925.4\n9344.73\n52658.7\n9344.21\n44930.5\n9343.68\n38675.2\n9343.16\n34016.5\n9342.63\n30857.7\n9342.11\n28350.8\n9341.58\n26600.5\n9341.06\n25282\n9340.53\n24242.9\n9340.01\n23850.7\n9339.48\n23049\n9338.96\n22588.5\n9338.43\n21901.3\n9337.91\n21618.6\n9337.38\n21418.3\n9336.86\n21157.5\n9336.33\n20929.1\n9335.81\n20685.6\n9335.29\n20279.9\n9334.76\n20240.6\n9334.24\n20188.7\n9333.71\n20176.3\n9333.19\n20116.1\n9332.66\n19726.5\n9332.14\n19876.2\n9331.62\n19883\n9331.09\n19894.2\n9330.57\n19809.8\n9330.04\n19665\n9329.52\n19563.2\n9329\n19319\n9328.47\n19310.4\n9327.95\n19539.2\n9327.42\n19682.8\n9326.9\n19552\n9326.38\n19431.5\n9325.85\n19323.3\n9325.33\n19372.7\n9324.81\n19430.4\n9324.28\n19341.4\n9323.76\n19579.3\n9323.24\n19499.3\n9322.71\n19312.8\n9322.19\n19256.2\n9321.67\n19199.4\n9321.14\n19368.9\n9320.62\n19063\n9320.1\n19422.5\n9319.57\n19274.8\n9319.05\n19202.6\n9318.53\n19498.8\n9318.01\n19198.4\n9317.48\n19221.5\n9316.96\n19323.7\n9316.44\n19357\n9315.92\n19214.4\n9315.39\n19479.6\n9314.87\n19135.7\n9314.35\n19314.6\n9313.83\n19446.1\n9313.3\n19150.8\n9312.78\n19043.3\n9312.26\n19096.5\n9311.74\n19193.6\n9311.21\n18839.7\n9310.69\n19156.2\n9310.17\n19158.5\n9309.65\n19026.3\n9309.13\n19270.5\n9308.6\n19248.8\n9308.08\n19152\n9307.56\n19321.1\n9307.04\n19092.3\n9306.52\n19052.8\n9306\n19200.9\n9305.47\n19406.5\n9304.95\n19089.2\n9304.43\nTi2p Scan\n2AuPd TiO2 Fresh\n2026\n10\n15\n8\n56\n39\n0\n15\nCasa Info Follows\n1\nCalib M = 457.26 A = 458.7 BE ADD\n0\n1\nCASA region (*Ti 2p*) (*Shirley*) 1018.1427 1032.7925 7.81 5 0 0 0 -450 0 0 (*Ti 2p*) 47.8784 0 7.81\n0\nfresh.vms Dir:E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\\n2AuPd TiO2 Fresh X Y [47886.6 , 19965.3]\nX-ray spot-size: 400 um by 400 um\n20261015\nLENS_MODE_NAME : Standard:  15/10/2026   08:56:39\nDefault FG03 mode\nF/G Current:  200.000000 F/G Energy:  1.500000\nC:\\Users\\David\\OneDrive - Cardiff University\\XPS Data\\Dominic Conway\\Thermo\\20261015\\20261015 dominic conway (thermo) Ti2p Calibrated .vms\nXPS\n1\nKA1486\n1486.68\n72\n1e+37\n1e+37\n1e+37\n1e+37\nFAT\n50\n1e+37\n4.2\n1e+37\n1e+37\n1e+37\n1e+37\n1e+37\nTi 2p\n\n-1\nKinetic Energy\neV\n1011.6\n0.1\n2\nCounts\nd\nTransmission\nd\npulse counting\n0.05\n10\n1e+37\n1e+37\n1e+37\n1e+37\n3\nMFP Exponent\nd\n-0.6\nESCAPE DEPTH TYPE\nd\n5\nPROPAGATION_CONVERGED\nd\n1\n542\n0\n1\n0\n1\n21103.7\n9074.75\n20804.5\n9074.25\n20635.4\n9073.75\n20600.2\n9073.26\n20241.1\n9072.76\n20322.6\n9072.26\n20446.4\n9071.76\n20232.4\n9071.26\n19792.2\n9070.76\n20254.8\n9070.26\n20074.1\n9069.76\n19937.2\n9069.26\n19867.4\n9068.76\n19797.5\n9068.26\n19806.1\n9067.77\n20110\n9067.27\n20039.8\n9066.77\n19969.5\n9066.27\n19998.1\n9065.77\n20023.4\n9065.27\n20226.7\n9064.77\n20249.6\n9064.27\n20455.9\n9063.78\n20594\n9063.28\n20871.8\n9062.78\n21043\n9062.28\n20973\n9061.78\n21144.1\n9061.28\n21296.6\n9060.79\n21453.2\n9060.29\n21692.8\n9059.79\n22136.4\n9059.29\n22469.9\n9058.79\n22680.5\n9058.3\n22806.6\n9057.8\n23147.6\n9057.3\n23399.4\n9056.8\n23719.7\n9056.3\n24171.5\n9055.81\n24368.5\n9055.31\n24285.3\n9054.81\n24785.5\n9054.31\n24611.8\n9053.82\n24745.3\n9053.32\n24797\n9052.82\n24690.4\n9052.32\n24828.5\n9051.83\n24769.6\n9051.33\n24284.5\n9050.83\n24219.1\n9050.34\n23459.5\n9049.84\n23398.7\n9049.34\n22828.8\n9048.84\n22356.7\n9048.35\n21718.8\n9047.85\n21298.5\n9047.35\n20896.7\n9046.86\n20528.4\n9046.36\n20192.4\n9045.86\n19564.2\n9045.37\n19369.4\n9044.87\n19012.6\n9044.37\n18579.8\n9043.88\n18391.2\n9043.38\n18056.3\n9042.88\n17809.6\n9042.39\n17600.7\n9041.89\n17165.5\n9041.39\n16990.1\n9040.9\n16519.4\n9040.4\n16519.9\n9039.91\n16380.8\n9039.41\n16047.5\n9038.91\n16086.8\n9038.42\n15708.2\n9037.92\n15687.1\n9037.42\n15534.2\n9036.93\n15537\n9036.43\n15287.2\n9035.94\n15094.6\n9035.44\n15059\n9034.95\n15108.6\n9034.45\n14861.5\n9033.95\n14944\n9033.46\n14912.7\n9032.96\n14832.7\n9032.47\n15096\n9031.97\n14822.3\n9031.48\n14844.3\n9030.98\n14686.7\n9030.49\n14833.9\n9029.99\n15049\n9029.5\n14980.4\n9029\n14970.2\n9028.51\n15312.1\n9028.01\n15615.2\n9027.52\n15801.2\n9027.02\n16159.5\n9026.53\n16458.3\n9026.03\n16766.9\n9025.54\n17079\n9025.04\n17627.5\n9024.55\n18272.5\n9024.05\n18567.5\n9023.56\n19228.4\n9023.06\n20148.6\n9022.57\n20955.2\n9022.07\n22053.5\n9021.58\n23316.3\n9021.08\n24603.3\n9020.59\n26397.7\n9020.1\n28341\n9019.6\n30152.5\n9019.11\n32393.8\n9018.61\n34260.5\n9018.12\n36528.5\n9017.62\n38009.3\n9017.13\n38982.8\n9016.64\n40122.5\n9016.14\n40819\n9015.65\n41097.3\n9015.16\n41578.7\n9014.66\n40946.1\n9014.17\n40433.3\n9013.67\n39561.7\n9013.18\n38240\n9012.69\n36749.3\n9012.19\n35130.6\n9011.7\n32975.5\n9011.21\n31064.4\n9010.71\n28972.9\n9010.22\n27199.7\n9009.73\n25247.1\n9009.23\n23508.1\n9008.74\n22069.6\n9008.25\n20750.6\n9007.75\n19559.4\n9007.26\n18739.8\n9006.77\n17659.6\n9006.27\n17172.4\n9005.78\n16420.2\n9005.29\n15763.4\n9004.8\n15171.7\n9004.3\n15008.4\n9003.81\n14592\n9003.32\n14485\n9002.82\n14254\n9002.33\n14293.4\n9001.84\n13997.9\n9001.35\n13833.5\n9000.85\n13989.3\n9000.36\n13987.2\n8999.87\n14189.6\n8999.38\n14269.8\n8998.88\n14343.7\n8998.39\n14800.7\n8997.9\n14840.4\n8997.41\n14906.1\n8996.92\n15097.1\n8996.42\n15227\n8995.93\n15537.5\n8995.44\n15709.4\n8994.95\n16262\n8994.46\n16883.5\n8993.96\n17461.1\n8993.47\n18436.4\n8992.98\n19817.2\n8992.49\n22010.7\n8992\n25163.4\n8991.51\n29798.4\n8991.01\n36070.7\n8990.52\n44590.1\n8990.03\n54878.6\n8989.54\n66685\n8989.05\n79604\n8988.56\n92439.8\n8988.07\n103034\n8987.57\n111115\n8987.08\n113561\n8986.59\n111493\n8986.1\n103562\n8985.61\n92532.9\n8985.12\n79148.8\n8984.63\n66338.7\n8984.14\n53362.9\n8983.65\n42981\n8983.16\n33910\n8982.66\n27334.3\n8982.17\n22215\n8981.68\n18352.4\n8981.19\n15553.3\n8980.7\n13239.7\n8980.21\n11607.2\n8979.72\n10528.6\n8979.23\n9562.77\n8978.74\n8848.26\n8978.25\n8154.69\n8977.76\n7594.8\n8977.27\n7087.42\n8976.78\n6613.52\n8976.29\n6471.46\n8975.8\n5971.09\n8975.31\n5864.57\n8974.82\n5500.37\n8974.33\n5324.03\n8973.84\n5090.29\n8973.35\n4991.53\n8972.86\n4948.9\n8972.37\n4861.82\n8971.88\n4555.81\n8971.39\n4442.96\n8970.9\n4419.69\n8970.41\n4374.33\n8969.92\n4334.16\n8969.43\n4265.56\n8968.94\n4261.07\n8968.45\n4160.12\n8967.96\n4143.41\n8967.47\n4141.05\n8966.99\n4084.21\n8966.5\n4108.67\n8966.01\n3959.84\n8965.52\n3930.64\n8965.03\n3910.07\n8964.54\n3942.41\n8964.05\n3960.07\n8963.56\n3906.79\n8963.07\n3906.63\n8962.58\n3757.09\n8962.1\n3824.48\n8961.61\n3822.24\n8961.12\n3783.97\n8960.63\n3776.39\n8960.14\n3772.54\n8959.65\n3675.21\n8959.16\n3736.25\n8958.67\n3705.12\n8958.19\n3702.51\n8957.7\n3713.25\n8957.21\n3705.19\n8956.72\n3705.84\n8956.23\n3642.3\n8955.74\n3673.21\n8955.26\n3624.8\n8954.77\n3677.03\n8954.28\n3713.81\n8953.79\n3681.09\n8953.3\n3601.26\n8952.82\n3660.42\n8952.33\n3629.06\n8951.84\n3624.25\n8951.35\n3640.69\n8950.87\n3607.87\n8950.38\n3673.44\n8949.89\n3665.58\n8949.4\n3652\n8948.92\n3581.06\n8948.43\n3634.28\n8947.94\n3710.28\n8947.45\n3604.04\n8946.97\n3535.83\n8946.48\n3658.61\n8945.99\n3550.3\n8945.5\n3610.52\n8945.02\n3616.32\n8944.53\n3539.73\n8944.04\n3490.74\n8943.56\n3530.72\n8943.07\n3449.44\n8942.58\n3505.51\n8942.09\n3622.6\n8941.61\nXPS Survey\n2AuPd TiO2 Fresh\n2026\n10\n15\n8\n56\n40\n0\n14\nCasa Info Follows\n1\nCalib M = 457.26 A = 458.7 BE ADD\n0\n0\n0\nfresh.vms Dir:E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\\n2AuPd TiO2 Fresh X Y [47886.6 , 19965.3]\nX-ray spot-size: 400 um by 400 um\n20261015\nLENS_MODE_NAME : Standard:  15/10/2026   08:56:40\nDefault FG03 mode\nF/G Current:  200.000000 F/G Energy:  1.500000\nC:\\Users\\David\\OneDrive - Cardiff University\\XPS Data\\Dominic Conway\\Thermo\\20261015\\20261015 dominic conway (thermo) Ti2p Calibrated .vms\nXPS\n1\nKA1486\n1486.68\n72\n1e+37\n1e+37\n1e+37\n1e+37\nFAT\n150\n1e+37\n4.2\n1e+37\n1e+37\n1e+37\n1e+37\n1e+37\nXPS Survey\n\n-1\nKinetic Energy\neV\n136.6\n1\n2\nCounts\nd\nTransmission\nd\npulse counting\n0.01\n10\n1e+37\n1e+37\n1e+37\n1e+37\n2\nMFP Exponent\nd\n-0.6\nESCAPE DEPTH TYPE\nd\n5\n2722\n0\n1\n0\n1\n21048.1\n22368.9\n21285.8\n22498.2\n21442.8\n22626.7\n21427.4\n22754.4\n21322.9\n22881.2\n21153.1\n23007.2\n21054.3\n23132.4\n21471.9\n23256.7\n21394.2\n23380.3\n21090\n23503\n21329\n23625\n21029.3\n23746.1\n21334.8\n23866.5\n21111.7\n23986.1\n21531.1\n24104.9\n21337.7\n24223\n21473.2\n24340.3\n21623.4\n24456.8\n21222.4\n24572.5\n21433.5\n24687.5\n21492.2\n24801.8\n21718.6\n24915.3\n21714.9\n25028.1\n22004.3\n25140.2\n22030.5\n25251.5\n21811\n25362.1\n21697.1\n25472\n21816.3\n25581.2\n21883.7\n25689.6\n21886\n25797.4\n21790.2\n25904.5\n22268.2\n26010.9\n22079.1\n26116.5\n22284.2\n26221.5\n22188.9\n26325.9\n22126\n26429.5\n22272.8\n26532.5\n22152.5\n26634.8\n22130.4\n26736.5\n22164.8\n26837.5\n22301.5\n26937.9\n22181.6\n27037.6\n22164.9\n27136.6\n22363\n27235.1\n22503.5\n27332.8\n22481\n27430\n22755.5\n27526.6\n22698.9\n27622.5\n22975.5\n27717.8\n22684.6\n27812.5\n22890.2\n27906.5\n23198.1\n28000\n22974.8\n28092.9\n22962.4\n28185.2\n23112.2\n28276.9\n23292.9\n28368\n23216\n28458.5\n23333\n28548.5\n23279\n28637.8\n23165.3\n28726.6\n23528.6\n28814.9\n23298.7\n28902.5\n23243.4\n28989.6\n23526.1\n29076.2\n23162.7\n29162.2\n23559.9\n29247.6\n23527.4\n29332.6\n23619.8\n29416.9\n23361.4\n29500.8\n23689.2\n29584.1\n23986.2\n29666.8\n23967\n29749.1\n23726.7\n29830.8\n23840.7\n29912\n23930.9\n29992.7\n23858\n30072.9\n24293.4\n30152.5\n23921.5\n30231.7\n24460.5\n30310.3\n24247.6\n30388.5\n24218.3\n30466.2\n24287.1\n30543.3\n24581.9\n30620\n24509.2\n30696.2\n24562.5\n30772\n24526.8\n30847.2\n24719.2\n30922\n24663.6\n30996.3\n24631.8\n31070.1\n24633.4\n31143.5\n24836.1\n31216.4\n25081.9\n31288.8\n24888.7\n31360.8\n24947.1\n31432.3\n24761\n31503.4\n25563.6\n31574.1\n25331.6\n31644.2\n25300.4\n31714\n25366.8\n31783.3\n25681.1\n31852.2\n25586.5\n31920.6\n25941.4\n31988.7\n25974.8\n32056.2\n26266\n32123.4\n26203.3\n32190.2\n26056.6\n32256.5\n26187.9\n32322.4\n26323.3\n32387.9\n26326.9\n32453\n26441.1\n32517.7\n26806\n32581.9\n26846.1\n32645.8\n26730.4\n32709.3\n26849.4\n32772.4\n26989.6\n32835.1\n26744.2\n32897.4\n26820.4\n32959.3\n26896.2\n33020.8\n27143.8\n33081.9\n26770.5\n33142.7\n27198.4\n33203.1\n27930.5\n33263.1\n27847.8\n33322.7\n27623.7\n33381.9\n27763.5\n33440.8\n27598.9\n33499.3\n27951.3\n33557.5\n27987.9\n33615.3\n28041.5\n33672.7\n28163.1\n33729.8\n27987.1\n33786.5\n27680\n33842.9\n27831.8\n33898.9\n27809\n33954.6\n27452.9\n34009.9\n27859.1\n34064.9\n27422.8\n34119.5\n27445.1\n34173.8\n27614.8\n34227.8\n27094.1\n34281.4\n27492.7\n34334.7\n27555.4\n34387.6\n27512.7\n34440.3\n27675.5\n34492.6\n27227.7\n34544.6\n27774\n34596.2\n27444.6\n34647.6\n27786\n34698.6\n27799.4\n34749.3\n27779.5\n34799.7\n28035.2\n34849.7\n27906.7\n34899.5\n27960.3\n34949\n27851.3\n34998.1\n28005.6\n35047\n28345.6\n35095.5\n27973.2\n35143.7\n28043.6\n35191.7\n28315.7\n35239.3\n28151.3\n35286.7\n28081.2\n35333.7\n28448.3\n35380.5\n28491.2\n35427\n28598.8\n35473.2\n28680.8\n35519.1\n28867.8\n35564.7\n28943.1\n35610\n28759.9\n35655.1\n28718.9\n35699.8\n28703.7\n35744.3\n29057.4\n35788.5\n29010.4\n35832.5\n29002.2\n35876.2\n29104.7\n35919.6\n29272.4\n35962.7\n29362.6\n36005.6\n29263.3\n36048.2\n29687.9\n36090.5\n29470.4\n36132.6\n29822.9\n36174.4\n29558.4\n36215.9\n29883.9\n36257.2\n29996.5\n36298.2\n30270.3\n36339\n30054.3\n36379.5\n30265.8\n36419.8\n30424.8\n36459.8\n30439.5\n36499.6\n30811.8\n36539.1\n30998.4\n36578.4\n31502.4\n36617.5\n31580.2\n36656.3\n31500.3\n36694.8\n31259.5\n36733.1\n31359\n36771.2\n31381.7\n36809\n31415.9\n36846.6\n31188.4\n36884\n31020.2\n36921.1\n31080.9\n36958\n31073.2\n36994.7\n31105.1\n37031.2\n30985.6\n37067.4\n30951.1\n37103.4\n31080.7\n37139.1\n30769.4\n37174.7\n30743\n37210\n30979.9\n37245.1\n31086.2\n37280\n31203.5\n37314.6\n31164.1\n37349.1\n31722.7\n37383.3\n31688.4\n37417.3\n32227.6\n37451.1\n32036.3\n37484.7\n32227.1\n37518.1\n32500.8\n37551.2\n32649.6\n37584.2\n32516\n37616.9\n32826\n37649.5\n32084.2\n37681.8\n32629\n37713.9\n32917.4\n37745.9\n32671.9\n37777.6\n32648.6\n37809.1\n32627.1\n37840.5\n32682.5\n37871.6\n32605.3\n37902.5\n32240.6\n37933.3\n32059.6\n37963.8\n32060.9\n37994.2\n32444.2\n38024.4\n32307.1\n38054.3\n32255.3\n38084.1\n32444.2\n38113.7\n32668.1\n38143.1\n32604\n38172.3\n32493.6\n38201.4\n33423.4\n38230.2\n33678.5\n38258.9\n34011.9\n38287.3\n34266\n38315.6\n34985.8\n38343.8\n35757.1\n38371.7\n36348.8\n38399.5\n36671.9\n38427\n36411.6\n38454.5\n35893.9\n38481.7\n35346.3\n38508.7\n34379.3\n38535.6\n33373.3\n38562.3\n32010.6\n38588.9\n30614.3\n38615.2\n29478.5\n38641.4\n28530.6\n38667.5\n27747\n38693.3\n27468\n38719\n27262.2\n38744.5\n27038.1\n38769.9\n26778.7\n38795.1\n26910.5\n38820.1\n27266\n38845\n27068.3\n38869.7\n26984.8\n38894.3\n26784.1\n38918.7\n27144.3\n38942.9\n26827.7\n38967\n26590.7\n38990.9\n26451.1\n39014.7\n26189.2\n39038.3\n26286.9\n39061.7\n26400.2\n39085\n26595.9\n39108.2\n26806.7\n39131.1\n26869.8\n39154\n27411.8\n39176.7\n28050.3\n39199.2\n29080.9\n39221.6\n29566.4\n39243.9\n29630\n39266\n29126.9\n39287.9\n28691.5\n39309.7\n27747.5\n39331.4\n27313\n39352.9\n27498.8\n39374.3\n27091.6\n39395.5\n26444.7\n39416.6\n25844.5\n39437.5\n25400\n39458.3\n24856.7\n39479\n24982.1\n39499.5\n24705.2\n39519.9\n24863.9\n39540.2\n24802.7\n39560.3\n24743.9\n39580.3\n24690.9\n39600.2\n24620.5\n39619.9\n24936.1\n39639.5\n24853.2\n39658.9\n24812.1\n39678.2\n24721.5\n39697.4\n24969.2\n39716.5\n24959.7\n39735.4\n24999.8\n39754.2\n24973.4\n39772.8\n25338.7\n39791.4\n25447\n39809.8\n25255\n39828.1\n25411.6\n39846.2\n25793.9\n39864.3\n25725\n39882.2\n25537.1\n39900\n25406.1\n39917.6\n25447.9\n39935.2\n25469.1\n39952.6\n25609.9\n39969.9\n25438.1\n39987.1\n25373.2\n40004.1\n25202.8\n40021\n25276.6\n40037.9\n25691.9\n40054.6\n25779.7\n40071.1\n25640.3\n40087.6\n25520.1\n40104\n25744\n40120.2\n26029\n40136.3\n26027.3\n40152.3\n25600.7\n40168.2\n25830.8\n40184\n26395.8\n40199.6\n26165.8\n40215.2\n26071.3\n40230.6\n26353.1\n40245.9\n26155.6\n40261.2\n26043.3\n40276.3\n26183.2\n40291.3\n26220.1\n40306.2\n26337.7\n40320.9\n26444.9\n40335.6\n26510.9\n40350.2\n26411.2\n40364.6\n27146.8\n40379\n27018\n40393.2\n26946.6\n40407.4\n27163.6\n40421.4\n27187.9\n40435.3\n26735\n40449.2\n26887.9\n40462.9\n26872.9\n40476.5\n26963.8\n40490.1\n26655.2\n40503.5\n26907.6\n40516.8\n27291.5\n40530\n27283.9\n40543.1\n27720.3\n40556.2\n28318.3\n40569.1\n29432.7\n40581.9\n29904.5\n40594.6\n28816.6\n40607.3\n27949.8\n40619.8\n27080.4\n40632.2\n26909.1\n40644.6\n27178.9\n40656.8\n27141.3\n40669\n26870.2\n40681\n26491.4\n40693\n25851.7\n40704.9\n25644.1\n40716.7\n25307.5\n40728.3\n25654.6\n40739.9\n25373.5\n40751.4\n26339\n40762.8\n27078.8\n40774.2\n28672.9\n40785.4\n30702.6\n40796.5\n33616.7\n40807.6\n37818.9\n40818.5\n39040.6\n40829.4\n35037.1\n40840.2\n30278.8\n40850.9\n27854.4\n40861.5\n26306.2\n40872\n24873.4\n40882.5\n24225.9\n40892.8\n23383.8\n40903.1\n22680.6\n40913.3\n22019.6\n40923.4\n21221.3\n40933.4\n20562.1\n40943.3\n20555.9\n40953.2\n20325\n40962.9\n20228.4\n40972.6\n20351.4\n40982.2\n20153.5\n40991.7\n20360.9\n41001.2\n20479.2\n41010.5\n20181\n41019.8\n20394.3\n41029\n20107.3\n41038.1\n20100.4\n41047.1\n20453.4\n41056.1\n20555.2\n41065\n20421.4\n41073.8\n20548.5\n41082.5\n20874.5\n41091.2\n20628.4\n41099.7\n20357.9\n41108.2\n20523.4\n41116.6\n20610.5\n41125\n20743.7\n41133.2\n20844.8\n41141.4\n20432.3\n41149.5\n20757.2\n41157.6\n20667.5\n41165.5\n20644\n41173.4\n20820.4\n41181.3\n20925.6\n41189\n20671.7\n41196.7\n20946.2\n41204.3\n20944\n41211.8\n20751.7\n41219.3\n20947.1\n41226.7\n20915.9\n41234\n20818.7\n41241.2\n20958.3\n41248.4\n21109.5\n41255.5\n21169.1\n41262.5\n20972.8\n41269.5\n21408.6\n41276.4\n21120.3\n41283.2\n21081.6\n41290\n21114.8\n41296.7\n21162.1\n41303.3\n21348.8\n41309.9\n21127.2\n41316.4\n21322.1\n41322.8\n21427.7\n41329.1\n21262.9\n41335.4\n21571.8\n41341.7\n21318.5\n41347.8\n21661.7\n41353.9\n21619.8\n41360\n21376.5\n41365.9\n21555.5\n41371.8\n21867\n41377.7\n21633.2\n41383.5\n21611.2\n41389.2\n21489\n41394.8\n21858.5\n41400.4\n21708.1\n41405.9\n21625.2\n41411.4\n21716.8\n41416.8\n21728.9\n41422.1\n22070.7\n41427.4\n22110.8\n41432.6\n22093.3\n41437.8\n22146\n41442.9\n22045.4\n41447.9\n22055.8\n41452.9\n22328.7\n41457.8\n22206.8\n41462.7\n21927\n41467.5\n22341.2\n41472.2\n22144.1\n41476.9\n22094.7\n41481.5\n22544.7\n41486.1\n22547.9\n41490.6\n22352.3\n41495.1\n22531.5\n41499.5\n22445.9\n41503.8\n22517.8\n41508.1\n22659.2\n41512.3\n22875.3\n41516.5\n22549.6\n41520.6\n22669.5\n41524.7\n22585.6\n41528.7\n22617.5\n41532.6\n22614.7\n41536.5\n22701.1\n41540.4\n22698.3\n41544.2\n22525.9\n41547.9\n22794.5\n41551.6\n22865.6\n41555.2\n22798.9\n41558.8\n22604\n41562.3\n22757.8\n41565.8\n22767.3\n41569.2\n22755.3\n41572.6\n22725.8\n41575.9\n23123.3\n41579.1\n22906.7\n41582.4\n23192.2\n41585.5\n23002.3\n41588.6\n23030.1\n41591.7\n23094.1\n41594.7\n23043.5\n41597.6\n23334.7\n41600.6\n23354\n41603.4\n23247.3\n41606.2\n23156.1\n41609\n23236.7\n41611.7\n23415.8\n41614.4\n23381.9\n41617\n23562.5\n41619.5\n23721\n41622\n23584.8\n41624.5\n23939.6\n41626.9\n23707.7\n41629.3\n23624\n41631.6\n23517.1\n41633.9\n23914.6\n41636.1\n23993.6\n41638.3\n23675.8\n41640.5\n24029.4\n41642.6\n24027.9\n41644.6\n23951.4\n41646.6\n23909\n41648.6\n23957.3\n41650.5\n24260.2\n41652.3\n24188\n41654.2\n24129\n41655.9\n24001.5\n41657.7\n24043.4\n41659.4\n23987.6\n41661\n23923.3\n41662.6\n24181.8\n41664.1\n24039.5\n41665.7\n24233.6\n41667.1\n24217.6\n41668.6\n24382.9\n41669.9\n24118.8\n41671.3\n24253.9\n41672.6\n24193.6\n41673.8\n24200.5\n41675\n24517.4\n41676.2\n24360.6\n41677.3\n24103.9\n41678.4\n24226.9\n41679.5\n24348\n41680.5\n24535.9\n41681.4\n24253.7\n41682.4\n24284.3\n41683.2\n24486.6\n41684.1\n24557.4\n41684.9\n24722.3\n41685.7\n24706.5\n41686.4\n24428\n41687.1\n24929.6\n41687.7\n24835.4\n41688.3\n24832.6\n41688.9\n24551.2\n41689.4\n25008.2\n41689.9\n25010.1\n41690.3\n25057.4\n41690.7\n25221.2\n41691.1\n25259.5\n41691.4\n24935.2\n41691.7\n25318\n41692\n25433.7\n41692.2\n25110\n41692.4\n25551.7\n41692.5\n25632.9\n41692.6\n25595.2\n41692.7\n25477.8\n41692.7\n25615.2\n41692.7\n25747.6\n41692.7\n25679.6\n41692.6\n25562.6\n41692.5\n25589.2\n41692.4\n25556.3\n41692.2\n25917.5\n41692\n26010.6\n41691.7\n25682.4\n41691.4\n25988.2\n41691.1\n25737.8\n41690.7\n25688.7\n41690.3\n25905.4\n41689.9\n26072.6\n41689.4\n25892.1\n41688.9\n26086.2\n41688.4\n26174.3\n41687.8\n25916.3\n41687.2\n25849.5\n41686.6\n26237.1\n41685.9\n26196.4\n41685.2\n26209.9\n41684.5\n25947.9\n41683.7\n26046.4\n41682.9\n26209.6\n41682.1\n26264.9\n41681.2\n26335.1\n41680.3\n26089.7\n41679.4\n26430.3\n41678.4\n26527.1\n41677.5\n26529.2\n41676.4\n26079.2\n41675.4\n26370.2\n41674.3\n26472.8\n41673.1\n26506.5\n41672\n26160.7\n41670.8\n26709.8\n41669.6\n26619\n41668.3\n26713.7\n41667.1\n26274.3\n41665.8\n26712.9\n41664.4\n26604.9\n41663\n26827.1\n41661.6\n26682.7\n41660.2\n26718.7\n41658.8\n26950\n41657.3\n27173.3\n41655.7\n26985.5\n41654.2\n27018.7\n41652.6\n27048.4\n41651\n26991.6\n41649.4\n27262.8\n41647.7\n27066.9\n41646\n27263.9\n41644.3\n27592.1\n41642.5\n27365.3\n41640.7\n27614.1\n41638.9\n27526.6\n41637.1\n27497.1\n41635.2\n27297.8\n41633.3\n27638\n41631.4\n27957.3\n41629.4\n27408.4\n41627.5\n27688.9\n41625.5\n27597.3\n41623.4\n27946.3\n41621.4\n28027.7\n41619.3\n28209.5\n41617.2\n27927.3\n41615\n27961.2\n41612.8\n28057.3\n41610.6\n28144.1\n41608.4\n28012\n41606.2\n28354.7\n41603.9\n28368.7\n41601.6\n28401.9\n41599.3\n28249.2\n41596.9\n28618.5\n41594.5\n28387.3\n41592.1\n28705.1\n41589.7\n28628.9\n41587.2\n28586.7\n41584.7\n28814.2\n41582.2\n28727.5\n41579.7\n28516.3\n41577.1\n28614.8\n41574.6\n28487.5\n41571.9\n28773.2\n41569.3\n28956.2\n41566.7\n29074.8\n41564\n28859.1\n41561.3\n28920.8\n41558.5\n28928.1\n41555.8\n29063.8\n41553\n28844.7\n41550.2\n28854.6\n41547.4\n28651\n41544.5\n29033.6\n41541.6\n29032.2\n41538.7\n29283.9\n41535.8\n28690.8\n41532.9\n29061.6\n41529.9\n28993\n41526.9\n29350.5\n41523.9\n29173.9\n41520.8\n28999\n41517.8\n29334.4\n41514.7\n29077.4\n41511.6\n29314.4\n41508.4\n29380.5\n41505.3\n29651.8\n41502.1\n29459.5\n41498.9\n29838.6\n41495.7\n29419\n41492.5\n29589.4\n41489.2\n29940.7\n41485.9\n29968.3\n41482.6\n29973\n41479.3\n29927\n41475.9\n30029.8\n41472.5\n30315\n41469.1\n29993.1\n41465.7\n29925.2\n41462.3\n30023.4\n41458.8\n30071.6\n41455.4\n30099.3\n41451.9\n30159.3\n41448.3\n30381.3\n41444.8\n30139.5\n41441.2\n30351.7\n41437.6\n30602.4\n41434\n30137\n41430.4\n30549.9\n41426.8\n30587\n41423.1\n30887\n41419.4\n30765\n41415.7\n30428\n41412\n30748.5\n41408.2\n30402.7\n41404.5\n30592.7\n41400.7\n30684.9\n41396.9\n30648.4\n41393.1\n30644\n41389.2\n31017.2\n41385.4\n30818.7\n41381.5\n30834.1\n41377.6\n30922.8\n41373.7\n30918.8\n41369.7\n31024.9\n41365.8\n31437.8\n41361.8\n31097.5\n41357.8\n31271.3\n41353.8\n31435.5\n41349.7\n31023.1\n41345.7\n31516.9\n41341.6\n31390.9\n41337.5\n31518.5\n41333.4\n31664.3\n41329.3\n31629.2\n41325.2\n31656.8\n41321\n31449.2\n41316.8\n31759.1\n41312.6\n31874.4\n41308.4\n32058\n41304.2\n31844.9\n41299.9\n32082.1\n41295.7\n31974.8\n41291.4\n32253.2\n41287.1\n32110.2\n41282.7\n31990.6\n41278.4\n32185.5\n41274.1\n32197.9\n41269.7\n32234.8\n41265.3\n32217.3\n41260.9\n32617.4\n41256.5\n32469.1\n41252\n32351\n41247.6\n32570.4\n41243.1\n32455.4\n41238.6\n32527.8\n41234.1\n32532.5\n41229.6\n32795.9\n41225\n32449.9\n41220.5\n32597.9\n41215.9\n32474.4\n41211.3\n32912.1\n41206.7\n33057.9\n41202.1\n32759.6\n41197.5\n33067.8\n41192.8\n33314.5\n41188.2\n33098.3\n41183.5\n33194.7\n41178.8\n33136.9\n41174.1\n33562\n41169.3\n33595.9\n41164.6\n33530.3\n41159.8\n34022.1\n41155.1\n33698.8\n41150.3\n33765.3\n41145.5\n33294.7\n41140.6\n33382.7\n41135.8\n33468\n41131\n33603\n41126.1\n33881.1\n41121.2\n34379.9\n41116.3\n34683.8\n41111.4\n34823.3\n41106.5\n35530.6\n41101.5\n35642.2\n41096.6\n35668.6\n41091.6\n35605.3\n41086.6\n34925.7\n41081.6\n33794\n41076.6\n33546.9\n41071.6\n32976\n41066.6\n32822.7\n41061.5\n33283.8\n41056.4\n33488.9\n41051.4\n34334.8\n41046.3\n35245.6\n41041.2\n36861.5\n41036\n39402\n41030.9\n40714.5\n41025.7\n39867.3\n41020.6\n36814.8\n41015.4\n34532.2\n41010.2\n33002.4\n41005\n32036.4\n40999.8\n31583.2\n40994.6\n30825.4\n40989.3\n30532.6\n40984.1\n29902.2\n40978.8\n30103.8\n40973.5\n29320.1\n40968.2\n29254.9\n40962.9\n29199.9\n40957.6\n28595.6\n40952.3\n28694.5\n40946.9\n28900.4\n40941.5\n29340.5\n40936.2\n29998.3\n40930.8\n30038.6\n40925.4\n30016.3\n40920\n30311.5\n40914.6\n30805.6\n40909.1\n30053.1\n40903.7\n29156.3\n40898.2\n27658.1\n40892.7\n25925.6\n40887.3\n24885\n40881.8\n25251.1\n40876.3\n25604.3\n40870.7\n25332.2\n40865.2\n25079.3\n40859.7\n26188.6\n40854.1\n30923.4\n40848.5\n47887.8\n40843\n98021.7\n40837.4\n81411.6\n40831.8\n30822.1\n40826.2\n21954\n40820.5\n20481.4\n40814.9\n20159.4\n40809.3\n19543.5\n40803.6\n19137.3\n40797.9\n19254.8\n40792.2\n19087.5\n40786.6\n19059.2\n40780.9\n19187\n40775.1\n18840.5\n40769.4\n19522.1\n40763.7\n19002.9\n40757.9\n19200.5\n40752.2\n19002\n40746.4\n19148.2\n40740.6\n19461.6\n40734.8\n19490.6\n40729\n19391.6\n40723.2\n19666.2\n40717.4\n19345.9\n40711.6\n19288.3\n40705.7\n19434.6\n40699.9\n19244.6\n40694\n19191.8\n40688.1\n18821.3\n40682.3\n18655.4\n40676.4\n18682.5\n40670.5\n18826\n40664.5\n18807.9\n40658.6\n18984.3\n40652.7\n18733.5\n40646.7\n19101.6\n40640.8\n18851.5\n40634.8\n19162.3\n40628.8\n19358.6\n40622.9\n19627.9\n40616.9\n19812.1\n40610.9\n20179.5\n40604.8\n20345.3\n40598.8\n20484\n40592.8\n20465.6\n40586.8\n20397.6\n40580.7\n20815.3\n40574.6\n21025.6\n40568.6\n21036.6\n40562.5\n20945.5\n40556.4\n20569.4\n40550.3\n20774.5\n40544.2\n21884.1\n40538.1\n22977.4\n40532\n22891.6\n40525.8\n21832.5\n40519.7\n21029.9\n40513.5\n21696.3\n40507.4\n23546.4\n40501.2\n25276\n40495\n23674\n40488.8\n20085.9\n40482.6\n17470.9\n40476.4\n16263.4\n40470.2\n16610.7\n40464\n20525.3\n40457.7\n31584.8\n40451.5\n39045.7\n40445.3\n28239.3\n40439\n18160.1\n40432.7\n15873.1\n40426.5\n21842.3\n40420.2\n59988\n40413.9\n70850\n40407.6\n20349.6\n40401.3\n7510.46\n40395\n5149.9\n40388.6\n4604.26\n40382.3\n4233.66\n40376\n3911.31\n40369.6\n3819.01\n40363.3\n3728.81\n40356.9\n3729.19\n40350.5\n3707.64\n40344.1\n3561.46\n40337.8\n3595.14\n40331.4\n3648.36\n40325\n3619.6\n40318.5\n3565.15\n40312.1\n3642.5\n40305.7\n3605.77\n40299.3\n3623.38\n40292.8\n3562.14\n40286.4\n3594.29\n40279.9\n3625\n40273.4\n3487.84\n40267\n3579.25\n40260.5\n3651.78\n40254\n3607.72\n40247.5\n3507.48\n40241\n3577.55\n40234.5\n3620.86\n40228\n3666.29\n40221.5\n3590.3\n40214.9\n3620.05\n40208.4\n3584.01\n40201.8\n3626.53\n40195.3\n3665.61\n40188.7\n3617.97\n40182.2\n3579.7\n40175.6\n3656.69\n40169\n3525.43\n40162.4\n3659.02\n40155.8\n3529.04\n40149.2\n3432.15\n40142.6\n3535.73\n40136\n3582.19\n40129.4\n3612.8\n40122.8\n3640.86\n40116.1\n3532\n40109.5\n3601.28\n40102.8\n3608.89\n40096.2\n3599.9\n40089.5\n3587.44\n40082.9\n3603.7\n40076.2\n3739.23\n40069.5\n3640.32\n40062.8\n3757.15\n40056.1\n3769.25\n40049.4\n3615.4\n40042.7\n3593.64\n40036\n3723.53\n40029.3\n3658.36\n40022.6\n3720.19\n40015.8\n3648.7\n40009.1\n3686.48\n40002.4\n3701.97\n39995.6\n3740.29\n39988.9\n3561.41\n39982.1\n3790.13\n39975.3\n3716.15\n39968.6\n3817.17\n39961.8\n3813.38\n39955\n3746.45\n39948.2\n3813.43\n39941.4\n3738.29\n39934.6\n3832.66\n39927.8\n3830.52\n39921\n3767.78\n39914.2\n3834.7\n39907.3\n3887.36\n39900.5\n3845.78\n39893.7\n3806.83\n39886.8\n3871.13\n39880\n3958.34\n39873.1\n3851.4\n39866.3\n3891.57\n39859.4\n3957.01\n39852.5\n3870.16\n39845.7\n3980.46\n39838.8\n3986.57\n39831.9\n3903.94\n39825\n3989.48\n39818.1\n4061.32\n39811.2\n3911.27\n39804.3\n4140.79\n39797.4\n4038.52\n39790.5\n4167.91\n39783.5\n4145.58\n39776.6\n4128.7\n39769.7\n4186.2\n39762.7\n4180.09\n39755.8\n4212.63\n39748.9\n4191.87\n39741.9\n4290.99\n39734.9\n4157.7\n39728\n4336.44\n39721\n4397.32\n39714\n4339.21\n39707.1\n4470.03\n39700.1\n4559.69\n39693.1\n4399.33\n39686.1\n4322.65\n39679.1\n4323.89\n39672.1\n4366.73\n39665.1\n4255.46\n39658.1\n4404.12\n39651.1\n4384.23\n39644\n4536.68\n39637\n5211.39\n39630\n6035.71\n39623\n6000.19\n39615.9\n5159.71\n39608.9\n4445.76\n39601.8\n5130.24\n39594.8\n6311.41\n39587.7\n6928.96\n39580.7\n6002.34\n39573.6\n4474.8\n39566.5\n3899.51\n39559.4\n3710.78\n39552.4\n3526.97\n39545.3\n3599.54\n39538.2\n3573.54\n39531.1\n3496.03\n39524\n3408.94\n39516.9\n3607.54\n39509.8\n3635.88\n39502.7\n3578.56\n39495.6\n3617.43\n39488.5\n3604.73\n39481.3\n3682.84\n39474.2\n3586.9\n39467.1\n3621.88\n39460\n3632.81\n39452.8\n3528.83\n39445.7\n3657.68\n39438.5\n3690.18\n39431.4\n3731.88\n39424.2\n3745.82\n39417.1\n3695.7\n39409.9\n3727.38\n39402.8\n3733.2\n39395.6\n3764.67\n39388.4\n3782.28\n39381.2\n3763.39\n39374.1\n3752.88\n39366.9\n3797.7\n39359.7\n3740.91\n39352.5\n3724.93\n39345.3\n3647.16\n39338.1\n3787.21\n39330.9\n3728.49\n39323.7\n3638.52\n39316.5\n3677.15\n39309.3\n3681.74\n39302.1\n3570.42\n39294.9\n3630.75\n39287.6\n3569\n39280.4\n3536.58\n39273.2\n3633.9\n39265.9\n3785.88\n39258.7\n4002.85\n39251.5\n4238.5\n39244.2\n4220.36\n39237\n5471.1\n39229.7\n9099.58\n39222.5\n10436.8\n39215.2\n5769.01\n39208\n3539.53\n39200.7\n3314.6\n39193.4\n3235.11\n39186.2\n3248.65\n39178.9\n3252.38\n39171.6\n3157.8\n39164.3\n3178.6\n39157.1\n3206.96\n39149.8\n3212.95\n39142.5\n3144.14\n39135.2\n3247.65\n39127.9\n3163.76\n39120.6\n3373.86\n39113.3\n3448.77\n39106\n3414.45\n39098.7\n3327.02\n39091.4\n3290.91\n39084.1\n3247.79\n39076.8\n3235.35\n39069.4\n3252.33\n39062.1\n3200.57\n39054.8\n3315.88\n39047.5\n3252.44\n39040.2\n3245.04\n39032.8\n3288.19\n39025.5\n3194.06\n39018.1\n3302.48\n39010.8\n3293.95\n39003.5\n3267.91\n38996.1\n3237.01\n38988.8\n3259.08\n38981.4\n3168.76\n38974.1\n3299.84\n38966.7\n3245.39\n38959.4\n3319.07\n38952\n3287.39\n38944.6\n3250.57\n38937.3\n3351.27\n38929.9\n3359.24\n38922.5\n3251.21\n38915.2\n3273.42\n38907.8\n3306.69\n38900.4\n3297.94\n38893\n3251.09\n38885.6\n3265.09\n38878.2\n3316.46\n38870.9\n3259.8\n38863.5\n3322.9\n38856.1\n3354.24\n38848.7\n3331.74\n38841.3\n3318.87\n38833.9\n3314.89\n38826.5\n3475.51\n38819.1\n3278.27\n38811.7\n3367.11\n38804.3\n3482.45\n38796.8\n3316.52\n38789.4\n3329.43\n38782\n3347.37\n38774.6\n3395.74\n38767.2\n3319.03\n38759.8\n3305.91\n38752.3\n3323.55\n38744.9\n3279.06\n38737.5\n3294.21\n38730\n3380.91\n38722.6\n3398.06\n38715.2\n3411.57\n38707.7\n3313.05\n38700.3\n3341.92\n38692.9\n3384.46\n38685.4\n3312.83\n38678\n3468.12\n38670.5\n3449.54\n38663.1\n3436.35\n38655.6\n3475.14\n38648.2\n3380.14\n38640.7\n3370.05\n38633.3\n3470.32\n38625.8\n3424.2\n38618.4\n3509.94\n38610.9\n3567.08\n38603.4\n3657.6\n38596\n3697.39\n38588.5\n3924.17\n38581\n3740.45\n38573.6\n3544.7\n38566.1\n3446.05\n38558.6\n3524.96\n38551.1\n3517.67\n38543.7\n3375.94\n38536.2\n3459.54\n38528.7\n3541.59\n38521.2\n3500.04\n38513.7\n3564.2\n38506.2\n3496.9\n38498.8\n3529.59\n38491.3\n3599.58\n38483.8\n3572.66\n38476.3\n3516.38\n38468.8\n3429.43\n38461.3\n3443.9\n38453.8\n3579.32\n38446.3\n3489.85\n38438.8\n3516.2\n38431.3\n3556.73\n38423.8\n3424.3\n38416.3\n3602.05\n38408.8\n3494.23\n38401.3\n3637.47\n38393.8\n3559.23\n38386.3\n3575.9\n38378.7\n3515.72\n38371.2\n3572.25\n38363.7\n3558.32\n38356.2\n3623.73\n38348.7\n3538.7\n38341.2\n3555.56\n38333.6\n3580.7\n38326.1\n3496.54\n38318.6\n3805.93\n38311.1\n3624.27\n38303.6\n3739.91\n38296\n3705.22\n38288.5\n3572.06\n38281\n3647.62\n38273.4\n3530.88\n38265.9\n3708.15\n38258.4\n3697.3\n38250.8\n3826.04\n38243.3\n3717.95\n38235.8\n3621.43\n38228.2\n3735.76\n38220.7\n3708.32\n38213.2\n3679.07\n38205.6\n3719.9\n38198.1\n3762.5\n38190.5\n3766.17\n38183\n3776.17\n38175.5\n3554.52\n38167.9\n3609.92\n38160.4\n3711.93\n38152.8\n3558.18\n38145.3\n3759.39\n38137.7\n3849.98\n38130.2\n3683.93\n38122.6\n3765.99\n38115.1\n3857.92\n38107.5\n3855.47\n38100\n3784\n38092.4\n3768.03\n38084.8\n3791.28\n38077.3\n3822.07\n38069.7\n3923.96\n38062.2\n3827.8\n38054.6\n3811.45\n38047.1\n3838.02\n38039.5\n3811.03\n38031.9\n3799.25\n38024.4\n3865.54\n38016.8\n4000.84\n38009.2\n3902.2\n38001.7\n3856.05\n37994.1\n3901.82\n37986.5\n3931.86\n37979\n3883.12\n37971.4\n3897.55\n37963.8\n4022.35\n37956.3\n3932.3\n37948.7\n4005.59\n37941.1\n3984\n37933.6\n4029.59\n37926\n4071.19\n37918.4\n3914.37\n37910.8\n4069.31\n37903.3\n3963.56\n37895.7\n4018.37\n37888.1\n3975.84\n37880.5\n4003.79\n37873\n3919.16\n37865.4\n4128.29\n37857.8\n3965.71\n37850.2\n4035.62\n37842.6\n4032.72\n37835.1\n4015.01\n37827.5\n4108.74\n37819.9\n4151.08\n37812.3\n4060.15\n37804.7\n4102.31\n37797.2\n4192.6\n37789.6\n4180.11\n37782\n4060.1\n37774.4\n4359.07\n37766.8\n4238.66\n37759.2\n4537.85\n37751.7\n5023.86\n37744.1\n5202.1\n37736.5\n4447.36\n37728.9\n4597.62\n37721.3\n5303.52\n37713.7\n4901.81\n37706.1\n4159.26\n37698.6\n4090.28\n37691\n4088.35\n37683.4\n4033.79\n37675.8\n4040.13\n37668.2\n4249.55\n37660.6\n4076.26\n37653\n3936.76\n37645.4\n3828.41\n37637.8\n3704.31\n37630.2\n3777.48\n37622.7\n3702.4\n37615.1\n3839.72\n37607.5\n3815.65\n37599.9\n3818.56\n37592.3\n4005.92\n37584.7\n4236.93\n37577.1\n4737.72\n37569.5\n6071.58\n37561.9\n7500.54\n37554.3\n6692.8\n37546.7\n5042.64\n37539.1\n4160.06\n37531.5\n3658.66\n37524\n3556.31\n37516.4\n3487.8\n37508.8\n3421.03\n37501.2\n3536.84\n37493.6\n3629.9\n37486\n3914.86\n37478.4\n4247.78\n37470.8\n4280.22\n37463.2\n3786.96\n37455.6\n3431.96\n37448\n3110.1\n37440.4\n3049.36\n37432.8\n2849.81\n37425.2\n2872.67\n37417.6\n2875.62\n37410\n2961.66\n37402.4\n3133.52\n37394.8\n3546.06\n37387.3\n4560.01\n37379.7\n7680.7\n37372.1\n11660.2\n37364.5\n9097.77\n37356.9\n4298.9\n37349.3\n2282.13\n37341.7\n1605.97\n37334.1\n1397.08\n37326.5\n1175.5\n37318.9\n1139.75\n37311.3\n1075.57\n37303.7\n1047.77\n37296.1\n1073.76\n37288.5\n1050.73\n37280.9\n1198.41\n37273.3\n1591.93\n37265.7\n2575.89\n37258.1\n3575.94\n37250.6\n3316.68\n37243\n2259.62\n37235.4\n1541.35\n37227.8\n1057.61\n37220.2\n821.273\n37212.6\n622.643\n37205\n514.976\n37197.4\n453.139\n37189.8\n420.608\n37182.2\n412.845\n37174.6\n352.602\n37167\n367.578\n37159.4\n431.368\n37151.9\n872.562\n37144.3\n1515.35\n37136.7\n1510.97\n37129.1\n1505.44\n37121.5\n1432.97\n37113.9\n1062.95\n37106.3\n629.847\n37098.7\n421.214\n37091.1\n285.238\n37083.6\n118.226\n37076\n38.3363\n37068.4\n21.3704\n37060.8\n11.9756\n37053.2\n9.62674\n37045.6\n12.4573\n37038\n7.34166\n37030.4\n13.4042\n37022.9\n11.0434\n37015.3\nC1s Scan\n2NiPd TiO2 Fresh\n2026\n10\n15\n8\n56\n39\n0\n19\nCasa Info Follows\n1\nCalib M = 459.491 A = 458.7 BE ADD\n0\n1\nCASA region (*C 1s*) (*Shirley*) 1195.7176 1209.229 1 5 0 0 0 -450 0 0 (*C 1s*) 12.011 0 1\n4\nCASA comp (*C 1s Si Carbide*) (*LA(50)*) Area 20581.65 1e-20 831889.95 -1 1 MFWHM 1.6549899 0.34 8.5 -1 1 Position 1203.8021 1195.7176 1209.229 -1 1 RSF 1 MASS 12.011 INDEX -1 (*C 1s*) CONST (**) UNCORRECTEDRSF 1\nCASA comp (*C 1s*) (*LA(50)*) Area 43549.878 1e-20 715481.99 -1 1 MFWHM 1.3885614 0.4 1.85 -1 1 Position 1201.9049 1195.7176 1209.229 -1 1 RSF 1 MASS 12.011 INDEX -1 (*C 1s*) CONST (**) UNCORRECTEDRSF 1\nCASA comp (*C 1s*) (*LA(50)*) Area 4172.9032 1e-20 715481.99 -1 1 MFWHM 1.3885614 0.74 18.5 1 1 Position 1200.175 1199.9273 1200.9273 -1 1 RSF 1 MASS 12.011 INDEX -1 (*C 1s*) CONST (**) UNCORRECTEDRSF 1\nCASA comp (*C 1s*) (*LA(50)*) Area 1706.5962 1e-20 508657.36 -1 1 MFWHM 1.3885614 0.55171094 13.792774 1 1 Position 1198.2363 1195.7176 1209.229 -1 1 RSF 1 MASS 12.011 INDEX -1 (*C 1s*) CONST (**) UNCORRECTEDRSF 1\nfresh.vms Dir:E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\\n2NiPd TiO2 Fresh X Y [37415.3 , 19981.6]\nX-ray spot-size: 400 um by 400 um\n20261015\nLENS_MODE_NAME : Standard:  15/10/2026   08:56:39\nDefault FG03 mode\nF/G Current:  200.000000 F/G Energy:  1.500000\nC:\\Users\\David\\OneDrive - Cardiff University\\XPS Data\\Dominic Conway\\Thermo\\20261015\\20261015 dominic conway (thermo) Ti2p Calibrated .vms\nXPS\n1\nKA1486\n1486.68\n72\n1e+37\n1e+37\n1e+37\n1e+37\nFAT\n50\n1e+37\n4.2\n1e+37\n1e+37\n1e+37\n1e+37\n1e+37\nC 1s\n\n-1\nKinetic Energy\neV\n1186.6\n0.1\n2\nCounts\nd\nTransmission\nd\npulse counting\n0.05\n10\n1e+37\n1e+37\n1e+37\n1e+37\n3\nMFP Exponent\nd\n-0.6\nESCAPE DEPTH TYPE\nd\n5\nPROPAGATION_CONVERGED\nd\n1\n502\n0\n1\n0\n1\n2650.45\n8268.88\n2631.93\n8268.46\n2583.57\n8268.04\n2529.46\n8267.61\n2639.8\n8267.19\n2603.49\n8266.76\n2546.83\n8266.34\n2621.44\n8265.92\n2534.93\n8265.49\n2657.02\n8265.07\n2559.69\n8264.64\n2538.86\n8264.22\n2500.14\n8263.8\n2518.51\n8263.37\n2436.28\n8262.95\n2549.46\n8262.53\n2606.87\n8262.1\n2493.28\n8261.68\n2485.52\n8261.26\n2431.71\n8260.83\n2443.31\n8260.41\n2448.38\n8259.99\n2469.55\n8259.56\n2442.77\n8259.14\n2458.82\n8258.72\n2534.89\n8258.29\n2419.84\n8257.87\n2363.32\n8257.45\n2381.3\n8257.02\n2401.34\n8256.6\n2427.68\n8256.18\n2415.15\n8255.76\n2371.61\n8255.33\n2261.73\n8254.91\n2266.49\n8254.49\n2339.16\n8254.06\n2308.72\n8253.64\n2281.36\n8253.22\n2278.48\n8252.8\n2294.2\n8252.37\n2245.76\n8251.95\n2297.6\n8251.53\n2216.1\n8251.11\n2142.6\n8250.68\n2221.28\n8250.26\n2215.51\n8249.84\n2160.41\n8249.42\n2233.75\n8248.99\n2245.55\n8248.57\n2222.85\n8248.15\n2096.46\n8247.73\n2194.29\n8247.31\n2197.74\n8246.88\n2166.08\n8246.46\n2067.97\n8246.04\n2086.72\n8245.62\n2142.24\n8245.2\n2073.33\n8244.77\n2099.66\n8244.35\n2027.17\n8243.93\n2037.3\n8243.51\n2016.37\n8243.09\n1966.68\n8242.66\n1970.22\n8242.24\n1924.73\n8241.82\n2022.51\n8241.4\n1972.55\n8240.98\n1948.13\n8240.56\n1996.36\n8240.13\n2026.14\n8239.71\n1945.65\n8239.29\n1958.27\n8238.87\n1901.21\n8238.45\n1956.72\n8238.03\n1930.24\n8237.61\n1910\n8237.19\n1931.01\n8236.76\n1934.99\n8236.34\n1911.72\n8235.92\n1985\n8235.5\n1934.81\n8235.08\n1873.71\n8234.66\n1893.26\n8234.24\n1950.39\n8233.82\n1979.05\n8233.4\n1990.07\n8232.98\n1945.57\n8232.55\n1953.49\n8232.13\n1967.13\n8231.71\n1999.43\n8231.29\n2022.36\n8230.87\n1933.55\n8230.45\n1971.42\n8230.03\n2000.53\n8229.61\n2027.5\n8229.19\n1990.88\n8228.77\n2007.59\n8228.35\n2129.64\n8227.93\n2144.81\n8227.51\n2106.95\n8227.09\n2303.66\n8226.67\n2280.69\n8226.25\n2307.41\n8225.83\n2388.06\n8225.41\n2443.33\n8224.99\n2493.69\n8224.57\n2491.09\n8224.15\n2615.01\n8223.73\n2559.07\n8223.31\n2611.45\n8222.89\n2585.44\n8222.47\n2468.45\n8222.05\n2509.01\n8221.63\n2602.07\n8221.21\n2467.71\n8220.79\n2496.69\n8220.37\n2615.48\n8219.95\n2629.58\n8219.53\n2559.79\n8219.11\n2635.13\n8218.69\n2832.92\n8218.27\n2923.69\n8217.85\n2988.06\n8217.43\n3056\n8217.01\n3183.52\n8216.59\n3560.51\n8216.17\n3519.68\n8215.75\n3629.73\n8215.34\n3855.78\n8214.92\n3991.48\n8214.5\n4045.79\n8214.08\n4185.11\n8213.66\n4631.71\n8213.24\n4824.57\n8212.82\n5146.34\n8212.4\n5869.18\n8211.98\n6608.03\n8211.56\n7747.2\n8211.15\n8885.62\n8210.73\n10098\n8210.31\n11372.7\n8209.89\n12682.4\n8209.47\n13844.1\n8209.05\n15127.5\n8208.63\n15607.8\n8208.21\n15897.9\n8207.8\n15785\n8207.38\n15269.1\n8206.96\n14154.5\n8206.54\n13194.2\n8206.12\n12113.6\n8205.7\n11075.7\n8205.29\n9843.37\n8204.87\n9109.76\n8204.45\n8391.04\n8204.03\n7763.92\n8203.61\n7427.88\n8203.19\n7084\n8202.78\n7043.5\n8202.36\n6964.67\n8201.94\n7091.08\n8201.52\n7102.25\n8201.1\n7236.25\n8200.69\n7279.86\n8200.27\n7275.97\n8199.85\n7207.67\n8199.43\n7260\n8199.02\n6968.95\n8198.6\n6580.27\n8198.18\n6235.26\n8197.76\n5660.53\n8197.34\n5326.39\n8196.93\n4668.82\n8196.51\n4066.54\n8196.09\n3684.04\n8195.67\n3251.9\n8195.26\n2947.84\n8194.84\n2728.47\n8194.42\n2439.3\n8194.01\n2262.2\n8193.59\n2123.69\n8193.17\n2001.27\n8192.75\n1929.8\n8192.34\n1909.43\n8191.92\n1807.27\n8191.5\n1729.67\n8191.09\n1714.04\n8190.67\n1773.25\n8190.25\n1746.49\n8189.83\n1693.52\n8189.42\n1719.59\n8189\n1704.6\n8188.58\n1656.86\n8188.17\n1647.81\n8187.75\n1663.24\n8187.33\n1682.77\n8186.92\n1643.29\n8186.5\n1645.78\n8186.08\n1586.74\n8185.67\n1564.86\n8185.25\n1619.12\n8184.83\n1675.52\n8184.42\n1550.05\n8184\n1568.32\n8183.59\n1548.26\n8183.17\n1592.3\n8182.75\n1595.78\n8182.34\n1595.85\n8181.92\n1656.44\n8181.5\n1609.68\n8181.09\n1572.71\n8180.67\n1588.09\n8180.26\n1612.88\n8179.84\n1605.13\n8179.42\n1606.7\n8179.01\n1593.13\n8178.59\n1532.27\n8178.18\n1607.75\n8177.76\n1628.66\n8177.35\n1583.81\n8176.93\n1514.95\n8176.51\n1524.56\n8176.1\n1628.35\n8175.68\n1600.37\n8175.27\n1660.08\n8174.85\n1592.48\n8174.44\n1531.56\n8174.02\n1603.8\n8173.61\n1623.06\n8173.19\n1557.21\n8172.77\n1549.31\n8172.36\n1488.49\n8171.94\n1615.37\n8171.53\n1573.69\n8171.11\n1560.01\n8170.7\n1549.42\n8170.28\n1644.37\n8169.87\n1642.73\n8169.45\n1606.69\n8169.04\n1604.14\n8168.62\n1546.65\n8168.21\n1597.76\n8167.79\n1569.35\n8167.38\n1580.07\n8166.96\n1525.38\n8166.55\n1601.1\n8166.13\n1560.68\n8165.72\n1570.65\n8165.3\n1584.13\n8164.89\n1593.63\n8164.48\n1571.03\n8164.06\nO1s Scan\n2NiPd TiO2 Fresh\n2026\n10\n15\n8\n56\n39\n0\n15\nCasa Info Follows\n1\nCalib M = 459.491 A = 458.7 BE ADD\n0\n1\nCASA region (*O 1s*) (*Shirley*) 948.19509 961.49448 2.93 5 0 0 0 -450 0 0 (*O 1s*) 15.9994 0 2.93\n0\nfresh.vms Dir:E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\\n2NiPd TiO2 Fresh X Y [37415.3 , 19981.6]\nX-ray spot-size: 400 um by 400 um\n20261015\nLENS_MODE_NAME : Standard:  15/10/2026   08:56:39\nDefault FG03 mode\nF/G Current:  200.000000 F/G Energy:  1.500000\nC:\\Users\\David\\OneDrive - Cardiff University\\XPS Data\\Dominic Conway\\Thermo\\20261015\\20261015 dominic conway (thermo) Ti2p Calibrated .vms\nXPS\n1\nKA1486\n1486.68\n72\n1e+37\n1e+37\n1e+37\n1e+37\nFAT\n50\n1e+37\n4.2\n1e+37\n1e+37\n1e+37\n1e+37\n1e+37\nO 1s\n\n-1\nKinetic Energy\neV\n941.6\n0.1\n2\nCounts\nd\nTransmission\nd\npulse counting\n0.05\n10\n1e+37\n1e+37\n1e+37\n1e+37\n2\nMFP Exponent\nd\n-0.6\nESCAPE DEPTH TYPE\nd\n5\n502\n0\n1\n0\n1\n15652.4\n9436.38\n15777\n9435.84\n15882.3\n9435.31\n15829.3\n9434.77\n15776.1\n9434.24\n15722.4\n9433.71\n15513.8\n9433.17\n15804.7\n9432.64\n15827.7\n9432.1\n15659.6\n9431.57\n15535.3\n9431.04\n15637.3\n9430.5\n15767\n9429.97\n15577.8\n9429.44\n15285.3\n9428.9\n15291.5\n9428.37\n15341\n9427.84\n15303\n9427.3\n15411.4\n9426.77\n15460\n9426.24\n15348.3\n9425.7\n15278.1\n9425.17\n15182.4\n9424.64\n15336\n9424.1\n15086.9\n9423.57\n15137.7\n9423.04\n15239.4\n9422.51\n15022.3\n9421.97\n14980.6\n9421.44\n14949.3\n9420.91\n14769.5\n9420.37\n14769\n9419.84\n14603.9\n9419.31\n14536.3\n9418.78\n14618.8\n9418.24\n14403.6\n9417.71\n14352.4\n9417.18\n14346.7\n9416.65\n14017.7\n9416.12\n13844.7\n9415.58\n13846.7\n9415.05\n13830.2\n9414.52\n13546.5\n9413.99\n13596.7\n9413.45\n13221.2\n9412.92\n13340.6\n9412.39\n13328.1\n9411.86\n13270.4\n9411.33\n13234.2\n9410.8\n13261.7\n9410.26\n13091.5\n9409.73\n13200.6\n9409.2\n13101.5\n9408.67\n12936.7\n9408.14\n12823.6\n9407.61\n12814.6\n9407.08\n12861.2\n9406.54\n12809.6\n9406.01\n12753.6\n9405.48\n12773.6\n9404.95\n12615\n9404.42\n12577.6\n9403.89\n12744.6\n9403.36\n12607.6\n9402.83\n12816.9\n9402.3\n12560.9\n9401.76\n12463.5\n9401.23\n12398.4\n9400.7\n12500\n9400.17\n12700.3\n9399.64\n12614.4\n9399.11\n12671.9\n9398.58\n12547.2\n9398.05\n12443.9\n9397.52\n12554\n9396.99\n12716\n9396.46\n12603.2\n9395.93\n12636.4\n9395.4\n12614.8\n9394.87\n12586.8\n9394.34\n12692.5\n9393.81\n12677.9\n9393.28\n12692.4\n9392.75\n12587.3\n9392.22\n12673.8\n9391.69\n12588.8\n9391.16\n12481.8\n9390.63\n12631\n9390.1\n12550.1\n9389.57\n12617\n9389.04\n12423.2\n9388.51\n12484\n9387.98\n12334.5\n9387.45\n12396.6\n9386.92\n12512.6\n9386.39\n12452\n9385.86\n12236.3\n9385.33\n12348.8\n9384.8\n12246.6\n9384.28\n12351.6\n9383.75\n12306.5\n9383.22\n12496.2\n9382.69\n12415.9\n9382.16\n12247.8\n9381.63\n12471.1\n9381.1\n12530.7\n9380.57\n12675.5\n9380.04\n12737.9\n9379.52\n12683.3\n9378.99\n12998.3\n9378.46\n13220\n9377.93\n13516.8\n9377.4\n13619.1\n9376.87\n13788.1\n9376.34\n14234.6\n9375.82\n14484.4\n9375.29\n14927.9\n9374.76\n15237.7\n9374.23\n15858\n9373.7\n16310.5\n9373.17\n16747.2\n9372.65\n17431.9\n9372.12\n17739.6\n9371.59\n18178.8\n9371.06\n18659.3\n9370.54\n19220\n9370.01\n19409.6\n9369.48\n19832.2\n9368.95\n20367.4\n9368.42\n20716.2\n9367.9\n21562\n9367.37\n22454.3\n9366.84\n23230.5\n9366.31\n25173.6\n9365.79\n27137.8\n9365.26\n29813.4\n9364.73\n33590.2\n9364.2\n37389.4\n9363.68\n42030.1\n9363.15\n46638.1\n9362.62\n51528.5\n9362.1\n54913.3\n9361.57\n57904.7\n9361.04\n58856.1\n9360.52\n58441.9\n9359.99\n56212.5\n9359.46\n52713.7\n9358.94\n48114\n9358.41\n42914.8\n9357.88\n37788.2\n9357.36\n33103\n9356.83\n28556.8\n9356.3\n25187.2\n9355.78\n22408.8\n9355.25\n20145.7\n9354.72\n18840.3\n9354.2\n17475.6\n9353.67\n16881.2\n9353.14\n16218.7\n9352.62\n15860\n9352.09\n15414.3\n9351.57\n15359.3\n9351.04\n15385.3\n9350.51\n15083.6\n9349.99\n14867.4\n9349.46\n14620.4\n9348.94\n14268.9\n9348.41\n13908.9\n9347.89\n13450.2\n9347.36\n12863.4\n9346.83\n12639\n9346.31\n12072.7\n9345.78\n11827.5\n9345.26\n11575.2\n9344.73\n11295.6\n9344.21\n11005.1\n9343.68\n10973.4\n9343.16\n10876.3\n9342.63\n10806\n9342.11\n10649.8\n9341.58\n10695.2\n9341.06\n10469.9\n9340.53\n10673.9\n9340.01\n10510.6\n9339.48\n10515.4\n9338.96\n10428.1\n9338.43\n10508.8\n9337.91\n10597.8\n9337.38\n10444.2\n9336.86\n10261.7\n9336.33\n10363\n9335.81\n10301.5\n9335.29\n10272.3\n9334.76\n10296.9\n9334.24\n10310.8\n9333.71\n10263.4\n9333.19\n10229.8\n9332.66\n10281.7\n9332.14\n10043.7\n9331.62\n10223.4\n9331.09\n10321.5\n9330.57\n10195.2\n9330.04\n10232.5\n9329.52\n10145.9\n9329\n10101.3\n9328.47\n10386.3\n9327.95\n10302.1\n9327.42\n10375.2\n9326.9\n10168.7\n9326.38\n10328.6\n9325.85\n10280.7\n9325.33\n10230.4\n9324.81\n10146.4\n9324.28\n10248.6\n9323.76\n10420.8\n9323.24\n9948.29\n9322.71\n10137.5\n9322.19\n10300.1\n9321.67\n10309\n9321.14\n10259.1\n9320.62\n10269.1\n9320.1\n10287.4\n9319.57\n10335.6\n9319.05\n10288.6\n9318.53\n10194.3\n9318.01\n10361.4\n9317.48\n10263.1\n9316.96\n10192\n9316.44\n10288.8\n9315.92\n10136.8\n9315.39\n10286.6\n9314.87\n10232.6\n9314.35\n10367.9\n9313.83\n10274\n9313.3\n10285.3\n9312.78\n10174.9\n9312.26\n10175.3\n9311.74\n10230.7\n9311.21\n10173.3\n9310.69\n10164.1\n9310.17\n10303.7\n9309.65\n10142.1\n9309.13\n10099.3\n9308.6\n10314.8\n9308.08\n10030.4\n9307.56\n10093.7\n9307.04\n10165.4\n9306.52\n10209.7\n9306\n10130.2\n9305.47\n10208.3\n9304.95\n10034.5\n9304.43\nTi2p Scan\n2NiPd TiO2 Fresh\n2026\n10\n15\n8\n56\n39\n0\n15\nCasa Info Follows\n1\nCalib M = 459.491 A = 458.7 BE ADD\n0\n1\nCASA region (*Ti 2p*) (*Shirley*) 1018.1427 1032.7925 7.81 5 0 0 0 -450 0 0 (*Ti 2p*) 47.8784 0 7.81\n0\nfresh.vms Dir:E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\\n2NiPd TiO2 Fresh X Y [37415.3 , 19981.6]\nX-ray spot-size: 400 um by 400 um\n20261015\nLENS_MODE_NAME : Standard:  15/10/2026   08:56:39\nDefault FG03 mode\nF/G Current:  200.000000 F/G Energy:  1.500000\nC:\\Users\\David\\OneDrive - Cardiff University\\XPS Data\\Dominic Conway\\Thermo\\20261015\\20261015 dominic conway (thermo) Ti2p Calibrated .vms\nXPS\n1\nKA1486\n1486.68\n72\n1e+37\n1e+37\n1e+37\n1e+37\nFAT\n50\n1e+37\n4.2\n1e+37\n1e+37\n1e+37\n1e+37\n1e+37\nTi 2p\n\n-1\nKinetic Energy\neV\n1011.6\n0.1\n2\nCounts\nd\nTransmission\nd\npulse counting\n0.05\n10\n1e+37\n1e+37\n1e+37\n1e+37\n3\nMFP Exponent\nd\n-0.6\nESCAPE DEPTH TYPE\nd\n5\nPROPAGATION_CONVERGED\nd\n1\n542\n0\n1\n0\n1\n9699.97\n9074.75\n9619.3\n9074.25\n9901.97\n9073.75\n9878.06\n9073.26\n9909.37\n9072.76\n9947.14\n9072.26\n10098.6\n9071.76\n10102.3\n9071.26\n10191.5\n9070.76\n10348.3\n9070.26\n10483.9\n9069.76\n10443.5\n9069.26\n10578\n9068.76\n10701.5\n9068.26\n10750.7\n9067.77\n10909.1\n9067.27\n10872.7\n9066.77\n11115.1\n9066.27\n11169.3\n9065.77\n11138.7\n9065.27\n11313.9\n9064.77\n11127.8\n9064.27\n11224.3\n9063.78\n11320.6\n9063.28\n11174.5\n9062.78\n11276.3\n9062.28\n11028.8\n9061.78\n10789.3\n9061.28\n10722\n9060.79\n10569.4\n9060.29\n10510.5\n9059.79\n10255.7\n9059.29\n9889.55\n9058.79\n9930.37\n9058.3\n9724.21\n9057.8\n9529.48\n9057.3\n9466.05\n9056.8\n9202.91\n9056.3\n9030.52\n9055.81\n9042.78\n9055.31\n8784.83\n9054.81\n8683.18\n9054.31\n8549.95\n9053.82\n8390.19\n9053.32\n8246.13\n9052.82\n8024.81\n9052.32\n8027.05\n9051.83\n7779.97\n9051.33\n7873.3\n9050.83\n7803.59\n9050.34\n7683.36\n9049.84\n7699.02\n9049.34\n7543.69\n9048.84\n7448.23\n9048.35\n7335.98\n9047.85\n7385.77\n9047.35\n7351.87\n9046.86\n7198.12\n9046.36\n7226.44\n9045.86\n7083.78\n9045.37\n7105.79\n9044.87\n7044.48\n9044.37\n7018.14\n9043.88\n7066.46\n9043.38\n6966.16\n9042.88\n6883.59\n9042.39\n6831.45\n9041.89\n6995.92\n9041.39\n7004.81\n9040.9\n7029.67\n9040.4\n6976.46\n9039.91\n7113.81\n9039.41\n7158.77\n9038.91\n7266.85\n9038.42\n7214.39\n9037.92\n7430.48\n9037.42\n7610.45\n9036.93\n7705.65\n9036.43\n7870.69\n9035.94\n7953.82\n9035.44\n8247.7\n9034.95\n8355.23\n9034.45\n8706.52\n9033.95\n8901.78\n9033.46\n9176.33\n9032.96\n9805.33\n9032.47\n10198.2\n9031.97\n10853.4\n9031.48\n11462.6\n9030.98\n12280.4\n9030.49\n12833.8\n9029.99\n13542.3\n9029.5\n14556.9\n9029\n15155.7\n9028.51\n15715.8\n9028.01\n16228.7\n9027.52\n16354.8\n9027.02\n16840.2\n9026.53\n17060.2\n9026.03\n16912\n9025.54\n16738.8\n9025.04\n16606.3\n9024.55\n16272.1\n9024.05\n15649.4\n9023.56\n15336\n9023.06\n14505.2\n9022.57\n13488.7\n9022.07\n13068.2\n9021.58\n12296.9\n9021.08\n11812.4\n9020.59\n11352.7\n9020.1\n10737.3\n9019.6\n10289\n9019.11\n9737.52\n9018.61\n9498.14\n9018.12\n9232.54\n9017.62\n8713.01\n9017.13\n8554.78\n9016.64\n8287.73\n9016.14\n8170.6\n9015.65\n8013.58\n9015.16\n7754.06\n9014.66\n7485.62\n9014.17\n7448.1\n9013.67\n7271.75\n9013.18\n7227.48\n9012.69\n7332.48\n9012.19\n7090.04\n9011.7\n7134.41\n9011.21\n6930.15\n9010.71\n7152.32\n9010.22\n6974.26\n9009.73\n7051.45\n9009.23\n7173.82\n9008.74\n7146.68\n9008.25\n7096.69\n9007.75\n7179.96\n9007.26\n7212.59\n9006.77\n7278.55\n9006.27\n7521.24\n9005.78\n7506.17\n9005.29\n7665.63\n9004.8\n7983.1\n9004.3\n8490.03\n9003.81\n9197.95\n9003.32\n10037.8\n9002.82\n11521.9\n9002.33\n13625.8\n9001.84\n15962.6\n9001.35\n19717.3\n9000.85\n23834.2\n9000.36\n28607.4\n8999.87\n33546.6\n8999.38\n38172.4\n8998.88\n41659.7\n8998.39\n43237\n8997.9\n43644.4\n8997.41\n41460.2\n8996.92\n38017.1\n8996.42\n33711\n8995.93\n28986.5\n8995.44\n24567.2\n8994.95\n20469.1\n8994.46\n16991.6\n8993.96\n14356.2\n8993.47\n12243.3\n8992.98\n10666.8\n8992.49\n9614.25\n8992\n8756.35\n8991.51\n7916.2\n8991.01\n7617.91\n8990.52\n7285.04\n8990.03\n7215.84\n8989.54\n6957.73\n8989.05\n6899.38\n8988.56\n6806.76\n8988.07\n6765.49\n8987.57\n6518.43\n8987.08\n6397.13\n8986.59\n5940.43\n8986.1\n5530.86\n8985.61\n4979.7\n8985.12\n4562.41\n8984.63\n4179.34\n8984.14\n3884.44\n8983.65\n3645.76\n8983.16\n3485.96\n8982.66\n3254.13\n8982.17\n3041.81\n8981.68\n2973.53\n8981.19\n2895.48\n8980.7\n2798.34\n8980.21\n2852.75\n8979.72\n2723.42\n8979.23\n2717.5\n8978.74\n2732.04\n8978.25\n2670.31\n8977.76\n2638.02\n8977.27\n2592.82\n8976.78\n2589.77\n8976.29\n2570.55\n8975.8\n2552.01\n8975.31\n2538.39\n8974.82\n2534.93\n8974.33\n2534.06\n8973.84\n2484.12\n8973.35\n2542.61\n8972.86\n2482.35\n8972.37\n2488.34\n8971.88\n2369.78\n8971.39\n2545.27\n8970.9\n2494.54\n8970.41\n2483.61\n8969.92\n2378.6\n8969.43\n2393.44\n8968.94\n2517.25\n8968.45\n2386.53\n8967.96\n2404.52\n8967.47\n2431.82\n8966.99\n2446.38\n8966.5\n2376.92\n8966.01\n2326.31\n8965.52\n2399.5\n8965.03\n2369.93\n8964.54\n2334.77\n8964.05\n2394.76\n8963.56\n2364.5\n8963.07\n2394.67\n8962.58\n2417.05\n8962.1\n2358.86\n8961.61\n2315.89\n8961.12\n2351.87\n8960.63\n2384.72\n8960.14\n2331.54\n8959.65\n2392.96\n8959.16\n2379.25\n8958.67\n2390.87\n8958.19\n2378.25\n8957.7\n2457.92\n8957.21\n2447.62\n8956.72\n2352.43\n8956.23\n2391.26\n8955.74\n2305.06\n8955.26\n2397.76\n8954.77\n2364.29\n8954.28\n2389.16\n8953.79\n2265.86\n8953.3\n2254.75\n8952.82\n2280.47\n8952.33\n2348.69\n8951.84\n2323.16\n8951.35\n2320.01\n8950.87\n2324.41\n8950.38\n2358.56\n8949.89\n2322.03\n8949.4\n2335.37\n8948.92\n2336.09\n8948.43\n2318.94\n8947.94\n2293.15\n8947.45\n2240.73\n8946.97\n2305.21\n8946.48\n2325.4\n8945.99\n2351.76\n8945.5\n2402.14\n8945.02\n2325.25\n8944.53\n2265.16\n8944.04\n2290.68\n8943.56\n2326.26\n8943.07\n2261.28\n8942.58\n2293.04\n8942.09\n2279.04\n8941.61\nXPS Survey\n2NiPd TiO2 Fresh\n2026\n10\n15\n8\n56\n40\n0\n14\nCasa Info Follows\n1\nCalib M = 459.491 A = 458.7 BE ADD\n0\n0\n0\nfresh.vms Dir:E:\\Laptop Data Backup\\XPS Data\\Thermo K-Alpha\\2026 Data\\20261015\\Dominic Conway\\X-Ray026 400um - FG  ON\\Wait Object\\\n2NiPd TiO2 Fresh X Y [37415.3 , 19981.6]\nX-ray spot-size: 400 um by 400 um\n20261015\nLENS_MODE_NAME : Standard:  15/10/2026   08:56:40\nDefault FG03 mode\nF/G Current:  200.000000 F/G Energy:  1.500000\nC:\\Users\\David\\OneDrive - Cardiff University\\XPS Data\\Dominic Conway\\Thermo\\20261015\\20261015 dominic conway (thermo) Ti2p Calibrated .vms\nXPS\n1\nKA1486\n1486.68\n72\n1e+37\n1e+37\n1e+37\n1e+37\nFAT\n150\n1e+37\n4.2\n1e+37\n1e+37\n1e+37\n1e+37\n1e+37\nXPS Survey\n\n-1\nKinetic Energy\neV\n136.6\n1\n2\nCounts\nd\nTransmission\nd\npulse counting\n0.01\n10\n1e+37\n1e+37\n1e+37\n1e+37\n2\nMFP Exponent\nd\n-0.6\nESCAPE DEPTH TYPE\nd\n5\n2722\n0\n1\n0\n1\n10794.8\n22368.9\n10853.9\n22498.2\n10817.4\n22626.7\n10645.2\n22754.4\n10885.5\n22881.2\n10750.5\n23007.2\n10892.3\n23132.4\n10916.9\n23256.7\n10904.5\n23380.3\n10813.4\n23503\n10956.4\n23625\n10936.1\n23746.1\n11080\n23866.5\n11146.8\n23986.1\n11116.2\n24104.9\n11073.8\n24223\n11090\n24340.3\n11080.9\n24456.8\n11190.5\n24572.5\n11281.8\n24687.5\n11098.9\n24801.8\n11032\n24915.3\n11234.8\n25028.1\n11142.2\n25140.2\n11353.5\n25251.5\n11261.8\n25362.1\n11449.3\n25472\n11362.9\n25581.2\n11177.4\n25689.6\n11378.3\n25797.4\n11595.3\n25904.5\n11448.7\n26010.9\n11404.7\n26116.5\n11408.3\n26221.5\n11617.4\n26325.9\n11714.4\n26429.5\n11767\n26532.5\n11516.8\n26634.8\n11669.5\n26736.5\n11690.4\n26837.5\n11640.6\n26937.9\n11910.1\n27037.6\n11849.3\n27136.6\n11769.5\n27235.1\n11831.3\n27332.8\n12050.6\n27430\n11787.4\n27526.6\n11781.2\n27622.5\n11828.6\n27717.8\n11948.8\n27812.5\n11977.7\n27906.5\n12149.8\n28000\n11971.9\n28092.9\n12063.4\n28185.2\n12147.8\n28276.9\n12030\n28368\n12059.1\n28458.5\n12350.3\n28548.5\n12294.6\n28637.8\n12195.8\n28726.6\n12297.3\n28814.9\n12492.6\n28902.5\n12490.7\n28989.6\n12406.1\n29076.2\n12429.5\n29162.2\n12404.8\n29247.6\n12409.2\n29332.6\n12567.3\n29416.9\n12617.9\n29500.8\n12820\n29584.1\n12548.3\n29666.8\n12688.6\n29749.1\n12833.3\n29830.8\n12647.2\n29912\n12664.7\n29992.7\n12857.1\n30072.9\n12852.6\n30152.5\n12864.2\n30231.7\n12700.7\n30310.3\n12913.9\n30388.5\n12869.4\n30466.2\n13173.1\n30543.3\n12988.5\n30620\n13239.3\n30696.2\n13151.1\n30772\n13270.3\n30847.2\n13248.5\n30922\n13389\n30996.3\n13341.2\n31070.1\n13307.2\n31143.5\n13225.9\n31216.4\n13228.4\n31288.8\n13311.4\n31360.8\n13576.1\n31432.3\n13595.5\n31503.4\n13307.8\n31574.1\n13682.1\n31644.2\n13696.8\n31714\n13583.2\n31783.3\n13786\n31852.2\n14128.2\n31920.6\n14012.5\n31988.7\n14038.3\n32056.2\n14129.8\n32123.4\n14229.2\n32190.2\n14345.9\n32256.5\n14384.3\n32322.4\n14140.9\n32387.9\n14274.6\n32453\n14167.9\n32517.7\n14307.7\n32581.9\n14504.4\n32645.8\n14059.8\n32709.3\n14338.8\n32772.4\n14341.7\n32835.1\n14537.6\n32897.4\n14473.3\n32959.3\n14764.4\n33020.8\n14800.9\n33081.9\n14984.8\n33142.7\n15136.1\n33203.1\n15260.4\n33263.1\n15091.4\n33322.7\n15039.4\n33381.9\n15178.4\n33440.8\n15202.6\n33499.3\n15419.4\n33557.5\n15376.8\n33615.3\n15215.5\n33672.7\n14852.9\n33729.8\n15027.5\n33786.5\n14621.6\n33842.9\n14572.3\n33898.9\n14554.2\n33954.6\n14244.7\n34009.9\n14263.4\n34064.9\n14295.4\n34119.5\n14049.2\n34173.8\n13911.2\n34227.8\n13980\n34281.4\n13933.4\n34334.7\n13806.1\n34387.6\n14037.6\n34440.3\n14043.4\n34492.6\n13943.4\n34544.6\n14011.9\n34596.2\n14033.8\n34647.6\n13926\n34698.6\n14050.4\n34749.3\n14230.2\n34799.7\n14141.8\n34849.7\n14146.2\n34899.5\n14266.5\n34949\n14295.5\n34998.1\n14322.9\n35047\n14440.8\n35095.5\n14191.3\n35143.7\n14201.5\n35191.7\n14521.6\n35239.3\n14541.6\n35286.7\n14324.4\n35333.7\n14448.2\n35380.5\n14439.4\n35427\n14535.4\n35473.2\n14649.7\n35519.1\n14497.9\n35564.7\n14670.4\n35610\n14539.3\n35655.1\n14879.8\n35699.8\n14606.3\n35744.3\n14768.8\n35788.5\n14679.7\n35832.5\n14719.4\n35876.2\n14786.1\n35919.6\n14972.8\n35962.7\n14769.2\n36005.6\n14897.3\n36048.2\n14841.7\n36090.5\n14827.4\n36132.6\n14972.1\n36174.4\n14822.5\n36215.9\n15101.2\n36257.2\n14997.2\n36298.2\n14883.3\n36339\n15048.3\n36379.5\n15043.4\n36419.8\n15098.9\n36459.8\n15291.1\n36499.6\n15322.1\n36539.1\n15366.7\n36578.4\n15346.8\n36617.5\n15227\n36656.3\n15201.5\n36694.8\n15511.3\n36733.1\n15422.8\n36771.2\n15246.4\n36809\n15400.7\n36846.6\n15348.7\n36884\n15239.4\n36921.1\n15334.5\n36958\n15432.4\n36994.7\n15350.1\n37031.2\n15244.9\n37067.4\n15363.3\n37103.4\n15453.2\n37139.1\n15210\n37174.7\n15260\n37210\n15362.9\n37245.1\n15341.1\n37280\n15558.5\n37314.6\n15501\n37349.1\n15581.9\n37383.3\n15879.5\n37417.3\n15834.6\n37451.1\n15721.8\n37484.7\n15718.4\n37518.1\n15861.1\n37551.2\n15650.5\n37584.2\n15823.7\n37616.9\n15642.8\n37649.5\n15816.5\n37681.8\n15843.7\n37713.9\n15750.8\n37745.9\n15721.3\n37777.6\n15753.4\n37809.1\n15578.7\n37840.5\n15634.6\n37871.6\n15556.2\n37902.5\n15590.7\n37933.3\n15337.7\n37963.8\n15301.8\n37994.2\n15518.5\n38024.4\n15499.9\n38054.3\n15584.1\n38084.1\n15362\n38113.7\n15684.4\n38143.1\n15511.6\n38172.3\n15410.2\n38201.4\n15518.2\n38230.2\n15853.1\n38258.9\n15903.6\n38287.3\n16260\n38315.6\n16179.2\n38343.8\n16576.6\n38371.7\n16203.1\n38399.5\n16235.9\n38427\n16404.3\n38454.5\n15992.6\n38481.7\n15587.5\n38508.7\n15167.4\n38535.6\n14664.6\n38562.3\n14416.7\n38588.9\n14167.2\n38615.2\n14117.9\n38641.4\n14249.1\n38667.5\n13880.3\n38693.3\n13901.9\n38719\n13822\n38744.5\n14007.4\n38769.9\n13929.5\n38795.1\n13881.4\n38820.1\n13872.5\n38845\n13847.9\n38869.7\n13900.5\n38894.3\n13963\n38918.7\n13591.1\n38942.9\n13772\n38967\n13869.9\n38990.9\n13474.8\n39014.7\n13479.7\n39038.3\n13662.1\n39061.7\n13577.5\n39085\n13771.1\n39108.2\n13957.6\n39131.1\n14276.6\n39154\n14391.4\n39176.7\n14697.5\n39199.2\n14425.3\n39221.6\n14437.3\n39243.9\n14463.3\n39266\n14323.6\n39287.9\n13997.5\n39309.7\n14168.9\n39331.4\n14008.8\n39352.9\n13852.6\n39374.3\n13750.1\n39395.5\n13651.1\n39416.6\n13403.1\n39437.5\n13513.5\n39458.3\n13501.4\n39479\n13288.5\n39499.5\n13545.3\n39519.9\n13327.4\n39540.2\n13525.4\n39560.3\n13430.1\n39580.3\n13486.4\n39600.2\n13517.5\n39619.9\n13597.3\n39639.5\n13560.9\n39658.9\n13482.4\n39678.2\n13343.6\n39697.4\n13463.2\n39716.5\n13473.9\n39735.4\n13572.6\n39754.2\n13546.4\n39772.8\n13657.6\n39791.4\n13612.4\n39809.8\n13791\n39828.1\n13859.1\n39846.2\n13776.7\n39864.3\n13963.1\n39882.2\n13812\n39900\n13891.6\n39917.6\n13955\n39935.2\n13787.8\n39952.6\n13950.5\n39969.9\n13837.4\n39987.1\n13763.2\n40004.1\n13728.5\n40021\n13974.9\n40037.9\n14085.1\n40054.6\n13900\n40071.1\n14034.4\n40087.6\n13961.3\n40104\n13932.5\n40120.2\n13998.1\n40136.3\n14031.7\n40152.3\n14064.1\n40168.2\n14022.4\n40184\n14176.7\n40199.6\n13890.5\n40215.2\n14126.6\n40230.6\n14092.4\n40245.9\n13897.9\n40261.2\n14291.6\n40276.3\n14035.8\n40291.3\n14101.9\n40306.2\n14437\n40320.9\n14188.8\n40335.6\n14146.6\n40350.2\n14378.1\n40364.6\n14266.1\n40379\n14074.2\n40393.2\n14234.9\n40407.4\n14066\n40421.4\n13908.2\n40435.3\n14108.6\n40449.2\n14089.1\n40462.9\n14508.9\n40476.5\n14378.2\n40490.1\n14663.2\n40503.5\n14294.4\n40516.8\n14200.9\n40530\n14673.5\n40543.1\n14932.1\n40556.2\n15066.9\n40569.1\n14891.3\n40581.9\n14700.5\n40594.6\n14272.6\n40607.3\n14143\n40619.8\n13911.9\n40632.2\n13984.6\n40644.6\n13784.8\n40656.8\n13801.8\n40669\n13646.7\n40681\n13461\n40693\n13404.9\n40704.9\n13364.7\n40716.7\n13493.8\n40728.3\n13597.7\n40739.9\n13968\n40751.4\n14559.2\n40762.8\n15376.7\n40774.2\n15826.4\n40785.4\n17497.2\n40796.5\n17514.3\n40807.6\n16326.9\n40818.5\n15038.5\n40829.4\n14003.2\n40840.2\n13506.7\n40850.9\n13151\n40861.5\n12809.9\n40872\n12440.3\n40882.5\n12455.3\n40892.8\n11863.9\n40903.1\n11780.6\n40913.3\n11491.6\n40923.4\n11429.9\n40933.4\n11379.4\n40943.3\n11533.4\n40953.2\n11441.3\n40962.9\n11404.4\n40972.6\n11500.3\n40982.2\n11625\n40991.7\n11490.9\n41001.2\n11645.3\n41010.5\n11654.2\n41019.8\n11548.8\n41029\n11583.3\n41038.1\n11708.6\n41047.1\n11552.3\n41056.1\n11533.6\n41065\n11523.5\n41073.8\n11703.6\n41082.5\n11574.5\n41091.2\n11475.3\n41099.7\n11695.4\n41108.2\n11862.1\n41116.6\n11600.6\n41125\n11593.4\n41133.2\n11794.9\n41141.4\n11663.6\n41149.5\n11810.1\n41157.6\n11921.8\n41165.5\n11874\n41173.4\n11804.6\n41181.3\n11869.7\n41189\n11927.5\n41196.7\n12056\n41204.3\n11835.2\n41211.8\n11931.4\n41219.3\n12116.3\n41226.7\n11987.5\n41234\n11978.1\n41241.2\n11805.6\n41248.4\n11950\n41255.5\n11907.1\n41262.5\n12062.3\n41269.5\n12103.1\n41276.4\n12162.3\n41283.2\n12129.1\n41290\n12358.3\n41296.7\n12140.9\n41303.3\n12241.9\n41309.9\n12109.4\n41316.4\n12139.9\n41322.8\n11975.4\n41329.1\n12009.1\n41335.4\n12202.4\n41341.7\n12255.7\n41347.8\n12501.5\n41353.9\n12358.2\n41360\n12371.3\n41365.9\n12342.3\n41371.8\n12203.5\n41377.7\n12300.3\n41383.5\n12380.1\n41389.2\n12375.8\n41394.8\n12384.6\n41400.4\n12641.6\n41405.9\n12415.6\n41411.4\n12302.6\n41416.8\n12486.3\n41422.1\n12319.7\n41427.4\n12688.7\n41432.6\n12550.4\n41437.8\n12612.6\n41442.9\n12694.4\n41447.9\n12721\n41452.9\n12426\n41457.8\n12619.9\n41462.7\n12715.5\n41467.5\n12617.6\n41472.2\n12763.5\n41476.9\n12755.2\n41481.5\n12837.8\n41486.1\n12832.4\n41490.6\n12883.4\n41495.1\n12783.5\n41499.5\n12958.5\n41503.8\n12830.3\n41508.1\n12802.2\n41512.3\n12930.1\n41516.5\n13019.1\n41520.6\n13000.9\n41524.7\n13285.9\n41528.7\n13113.1\n41532.6\n13109.2\n41536.5\n13041.4\n41540.4\n13094.2\n41544.2\n13051.4\n41547.9\n12997.5\n41551.6\n13017.2\n41555.2\n12963.8\n41558.8\n12955.3\n41562.3\n13085.2\n41565.8\n13064.4\n41569.2\n13169.7\n41572.6\n13292.6\n41575.9\n13180\n41579.1\n13323.9\n41582.4\n13168.2\n41585.5\n13400.8\n41588.6\n13664.1\n41591.7\n13480.7\n41594.7\n13549.5\n41597.6\n13169.8\n41600.6\n13431.8\n41603.4\n13030.5\n41606.2\n12941.9\n41609\n13277.6\n41611.7\n12952.5\n41614.4\n13187.9\n41617\n13194.3\n41619.5\n13111.8\n41622\n13184.2\n41624.5\n13113.6\n41626.9\n13093.7\n41629.3\n13333.3\n41631.6\n13303\n41633.9\n13224.7\n41636.1\n13176.3\n41638.3\n13402\n41640.5\n13264\n41642.6\n13464.3\n41644.6\n13504.5\n41646.6\n13344.2\n41648.6\n13534.7\n41650.5\n13421.3\n41652.3\n13356.4\n41654.2\n13451.9\n41655.9\n13695.2\n41657.7\n13421.3\n41659.4\n13431.7\n41661\n13536.5\n41662.6\n13658.9\n41664.1\n13533.3\n41665.7\n13619.2\n41667.1\n13511.9\n41668.6\n13647.8\n41669.9\n13700.5\n41671.3\n13611.7\n41672.6\n13781.6\n41673.8\n13733.9\n41675\n13828.9\n41676.2\n13733.9\n41677.3\n13935.7\n41678.4\n13841.1\n41679.5\n13586.8\n41680.5\n13836.3\n41681.4\n13812.3\n41682.4\n13821.4\n41683.2\n14003.1\n41684.1\n13886.3\n41684.9\n14045.1\n41685.7\n14028.1\n41686.4\n13823.1\n41687.1\n13862.2\n41687.7\n14015.7\n41688.3\n14186.3\n41688.9\n13946.1\n41689.4\n13890.7\n41689.9\n14126.8\n41690.3\n13969.3\n41690.7\n14120.5\n41691.1\n13929.9\n41691.4\n14258.1\n41691.7\n14060.3\n41692\n14288.9\n41692.2\n14150.4\n41692.4\n14218\n41692.5\n14166.6\n41692.6\n14562\n41692.7\n14496.8\n41692.7\n14593.3\n41692.7\n14170.1\n41692.7\n14700.8\n41692.6\n14442.6\n41692.5\n14392.4\n41692.4\n14287.3\n41692.2\n14202.9\n41692\n14565\n41691.7\n14510.9\n41691.4\n14372.1\n41691.1\n14432.6\n41690.7\n14470.3\n41690.3\n14502.8\n41689.9\n14505.8\n41689.4\n14509.5\n41688.9\n14506.9\n41688.4\n14335.6\n41687.8\n14570.4\n41687.2\n14610.2\n41686.6\n14544.5\n41685.9\n14465.6\n41685.2\n14709.1\n41684.5\n14392.5\n41683.7\n14875\n41682.9\n14727.2\n41682.1\n14765.9\n41681.2\n14727.7\n41680.3\n14931.6\n41679.4\n14540.3\n41678.4\n14828.1\n41677.5\n14940.1\n41676.4\n14845.8\n41675.4\n14700.2\n41674.3\n15117.3\n41673.1\n15112.8\n41672\n14883.5\n41670.8\n14932.1\n41669.6\n15075\n41668.3\n14857.9\n41667.1\n15055.6\n41665.8\n14993.8\n41664.4\n15018.9\n41663\n14986.2\n41661.6\n15088.4\n41660.2\n15015.3\n41658.8\n15042.5\n41657.3\n15183.4\n41655.7\n15067.5\n41654.2\n15261.1\n41652.6\n15287\n41651\n15290.9\n41649.4\n15108.1\n41647.7\n15279.2\n41646\n15067.3\n41644.3\n15321.8\n41642.5\n15331.2\n41640.7\n15401.4\n41638.9\n15291.4\n41637.1\n15326.9\n41635.2\n15551.2\n41633.3\n15561.9\n41631.4\n15247.4\n41629.4\n15510.7\n41627.5\n15621.5\n41625.5\n15655.6\n41623.4\n15764.9\n41621.4\n15711\n41619.3\n15428.8\n41617.2\n15668.7\n41615\n15820.5\n41612.8\n15700.9\n41610.6\n15553.2\n41608.4\n15631.6\n41606.2\n15668.8\n41603.9\n15697.1\n41601.6\n15821.9\n41599.3\n16048.5\n41596.9\n15919.1\n41594.5\n15897.8\n41592.1\n15866.9\n41589.7\n15697.4\n41587.2\n15678.6\n41584.7\n15812\n41582.2\n15866.7\n41579.7\n15688.5\n41577.1\n15837.9\n41574.6\n15807.6\n41571.9\n15973\n41569.3\n15933.5\n41566.7\n15896.6\n41564\n15827.1\n41561.3\n15995.9\n41558.5\n15831.7\n41555.8\n16020.5\n41553\n16048.5\n41550.2\n15971.3\n41547.4\n15868.8\n41544.5\n16214.5\n41541.6\n16126\n41538.7\n16239.4\n41535.8\n15888.3\n41532.9\n16080.3\n41529.9\n16032.7\n41526.9\n16284\n41523.9\n16033.7\n41520.8\n16330.2\n41517.8\n16157.6\n41514.7\n16147.6\n41511.6\n16195.2\n41508.4\n16304.7\n41505.3\n16302\n41502.1\n16175.8\n41498.9\n16379.5\n41495.7\n16351.5\n41492.5\n16588.6\n41489.2\n16333.3\n41485.9\n16245\n41482.6\n16208.5\n41479.3\n16172.4\n41475.9\n16478.1\n41472.5\n16435.7\n41469.1\n16516.9\n41465.7\n16257.6\n41462.3\n16587.4\n41458.8\n16474.9\n41455.4\n16530.8\n41451.9\n16477.2\n41448.3\n16656.4\n41444.8\n16729.1\n41441.2\n16558.5\n41437.6\n16506.8\n41434\n16548.2\n41430.4\n16561.2\n41426.8\n16511.7\n41423.1\n16680.7\n41419.4\n16647\n41415.7\n16798.9\n41412\n16967.1\n41408.2\n16878.1\n41404.5\n16927\n41400.7\n16869.2\n41396.9\n16868.2\n41393.1\n17078.3\n41389.2\n17178.8\n41385.4\n17012.1\n41381.5\n17326.5\n41377.6\n17244.8\n41373.7\n16807.8\n41369.7\n16955.6\n41365.8\n17042.3\n41361.8\n17227.8\n41357.8\n16964.7\n41353.8\n16929.9\n41349.7\n16912.4\n41345.7\n16831.3\n41341.6\n16957.6\n41337.5\n16840.2\n41333.4\n16950.9\n41329.3\n17102.4\n41325.2\n16956.8\n41321\n17286.8\n41316.8\n17210.3\n41312.6\n17217.6\n41308.4\n17165.5\n41304.2\n17000\n41299.9\n17444.3\n41295.7\n16958.8\n41291.4\n17228.7\n41287.1\n17430.7\n41282.7\n17021.1\n41278.4\n17071.4\n41274.1\n17298.8\n41269.7\n17240.6\n41265.3\n17284.2\n41260.9\n17222.3\n41256.5\n17267.6\n41252\n17500.2\n41247.6\n17259.9\n41243.1\n17236.5\n41238.6\n17236.4\n41234.1\n17204.9\n41229.6\n17270.5\n41225\n17134.1\n41220.5\n17357.3\n41215.9\n17212\n41211.3\n17521.1\n41206.7\n17399.4\n41202.1\n17526.7\n41197.5\n17483.7\n41192.8\n17420.2\n41188.2\n17513.6\n41183.5\n17411.8\n41178.8\n17633.4\n41174.1\n17639.1\n41169.3\n17553.3\n41164.6\n18056.8\n41159.8\n17614.1\n41155.1\n17437.4\n41150.3\n17341.6\n41145.5\n17502.4\n41140.6\n17552.2\n41135.8\n17680.7\n41131\n17599\n41126.1\n17712.8\n41121.2\n17854.1\n41116.3\n17859.2\n41111.4\n18205.7\n41106.5\n17995.1\n41101.5\n18042.7\n41096.6\n17489.6\n41091.6\n17419.3\n41086.6\n17196.1\n41081.6\n16926.3\n41076.6\n16667.6\n41071.6\n17055\n41066.6\n17162.5\n41061.5\n17410.2\n41056.4\n17473.5\n41051.4\n18168\n41046.3\n19047\n41041.2\n19386.8\n41036\n19297\n41030.9\n17967.1\n41025.7\n17019.2\n41020.6\n16463.9\n41015.4\n16403.4\n41010.2\n16223.1\n41005\n15734.1\n40999.8\n15822.9\n40994.6\n15673.3\n40989.3\n15830.3\n40984.1\n15606.2\n40978.8\n15346.3\n40973.5\n15280.6\n40968.2\n14952.1\n40962.9\n15052.6\n40957.6\n15180.4\n40952.3\n15248.9\n40946.9\n15178.7\n40941.5\n15243.6\n40936.2\n15128.6\n40930.8\n15132.6\n40925.4\n14994.5\n40920\n14514.2\n40914.6\n13959.4\n40909.1\n13361.5\n40903.7\n12826.3\n40898.2\n12301.4\n40892.7\n12366.5\n40887.3\n12563.4\n40881.8\n12366.7\n40876.3\n12392.1\n40870.7\n13742.6\n40865.2\n17419.7\n40859.7\n26948.8\n40854.1\n42696.6\n40848.5\n28233.7\n40843\n14910.7\n40837.4\n11840.6\n40831.8\n10847.3\n40826.2\n10344.3\n40820.5\n10129.9\n40814.9\n10375.3\n40809.3\n10115\n40803.6\n10007.3\n40797.9\n10066.8\n40792.2\n10254.5\n40786.6\n10000\n40780.9\n10094.7\n40775.1\n10092.1\n40769.4\n10086.8\n40763.7\n10061.3\n40757.9\n10210.1\n40752.2\n10146.6\n40746.4\n10114.3\n40740.6\n10098.3\n40734.8\n10244.3\n40729\n10289.1\n40723.2\n10194.1\n40717.4\n10123.6\n40711.6\n10114.9\n40705.7\n9983.83\n40699.9\n9802.39\n40694\n9783.44\n40688.1\n9620.2\n40682.3\n9750.13\n40676.4\n9797.33\n40670.5\n9918.8\n40664.5\n9786.89\n40658.6\n9800.29\n40652.7\n9790.91\n40646.7\n9639.27\n40640.8\n10000.7\n40634.8\n10053.1\n40628.8\n10008.3\n40622.9\n10410.5\n40616.9\n10054.4\n40610.9\n10278.2\n40604.8\n10436.4\n40598.8\n10365.4\n40592.8\n10355.9\n40586.8\n10210.5\n40580.7\n10236.5\n40574.6\n10099.6\n40568.6\n10105.2\n40562.5\n10341.6\n40556.4\n10542.5\n40550.3\n10710.4\n40544.2\n10572.4\n40538.1\n10065\n40532\n9627.62\n40525.8\n9839.06\n40519.7\n10500.8\n40513.5\n10967.9\n40507.4\n9864.21\n40501.2\n8519.22\n40495\n7639.9\n40488.8\n7153.27\n40482.6\n7439.54\n40476.4\n9398.61\n40470.2\n13707.3\n40464\n14745.7\n40457.7\n10652.4\n40451.5\n7911.06\n40445.3\n7261.67\n40439\n11402.3\n40432.7\n27589.3\n40426.5\n21849.4\n40420.2\n8067.19\n40413.9\n4518.1\n40407.6\n3248.61\n40401.3\n2782.68\n40395\n2706.9\n40388.6\n2599.25\n40382.3\n2537.24\n40376\n2480.11\n40369.6\n2359.94\n40363.3\n2515.69\n40356.9\n2467.86\n40350.5\n2456.71\n40344.1\n2416.45\n40337.8\n2378.98\n40331.4\n2485.09\n40325\n2436.74\n40318.5\n2466.24\n40312.1\n2492.22\n40305.7\n2453\n40299.3\n2420.54\n40292.8\n2369.49\n40286.4\n2455.88\n40279.9\n2488.41\n40273.4\n2416.21\n40267\n2454.4\n40260.5\n2458.1\n40254\n2468.18\n40247.5\n2518.43\n40241\n2450.58\n40234.5\n2463.19\n40228\n2382.07\n40221.5\n2495.14\n40214.9\n2452.33\n40208.4\n2364.14\n40201.8\n2430.27\n40195.3\n2402.37\n40188.7\n2425.46\n40182.2\n2453.43\n40175.6\n2495.94\n40169\n2498.25\n40162.4\n2504.67\n40155.8\n2454.87\n40149.2\n2513.09\n40142.6\n2530.79\n40136\n2521.91\n40129.4\n2498.44\n40122.8\n2518.73\n40116.1\n2488.65\n40109.5\n2551.27\n40102.8\n2494.1\n40096.2\n2532.45\n40089.5\n2531.02\n40082.9\n2602\n40076.2\n2511.99\n40069.5\n2545.47\n40062.8\n2518.15\n40056.1\n2621.17\n40049.4\n2612.37\n40042.7\n2650.74\n40036\n2590.75\n40029.3\n2474.35\n40022.6\n2544.27\n40015.8\n2548.46\n40009.1\n2540.14\n40002.4\n2586.18\n39995.6\n2632.27\n39988.9\n2543.92\n39982.1\n2526.96\n39975.3\n2525.67\n39968.6\n2662.88\n39961.8\n2606.26\n39955\n2584.22\n39948.2\n2704.78\n39941.4\n2646.38\n39934.6\n2601.7\n39927.8\n2611.52\n39921\n2647.22\n39914.2\n2625.54\n39907.3\n2640.9\n39900.5\n2691.09\n39893.7\n2718.11\n39886.8\n2750.41\n39880\n2721.91\n39873.1\n2668.19\n39866.3\n2733.71\n39859.4\n2635.95\n39852.5\n2709.11\n39845.7\n2752.37\n39838.8\n2761.03\n39831.9\n2700.92\n39825\n2842.28\n39818.1\n2761.5\n39811.2\n2801\n39804.3\n2853.89\n39797.4\n2844.31\n39790.5\n2787.2\n39783.5\n2786.14\n39776.6\n2761.19\n39769.7\n2770.66\n39762.7\n2773.86\n39755.8\n2842.38\n39748.9\n2791.73\n39741.9\n2802.05\n39734.9\n2878.19\n39728\n2835.5\n39721\n2845.56\n39714\n2837.85\n39707.1\n2812.3\n39700.1\n2894.98\n39693.1\n2926.77\n39686.1\n2928.22\n39679.1\n2971.48\n39672.1\n2988.91\n39665.1\n2898.81\n39658.1\n3041.27\n39651.1\n3047.94\n39644\n3209.87\n39637\n3238.13\n39630\n2962.84\n39623\n3088.49\n39615.9\n3130.65\n39608.9\n3292.71\n39601.8\n3430.83\n39594.8\n3153.21\n39587.7\n2935.78\n39580.7\n3039.99\n39573.6\n3062.74\n39566.5\n3059.12\n39559.4\n3070.86\n39552.4\n2939.27\n39545.3\n2957\n39538.2\n2997.71\n39531.1\n3003.93\n39524\n3077.81\n39516.9\n3104.77\n39509.8\n3102.57\n39502.7\n3087.14\n39495.6\n3064.22\n39488.5\n3150.13\n39481.3\n3093.12\n39474.2\n3197.51\n39467.1\n3257.55\n39460\n3272.68\n39452.8\n3255.66\n39445.7\n3207.57\n39438.5\n3327.77\n39431.4\n3322.65\n39424.2\n3311.43\n39417.1\n3327.55\n39409.9\n3452.68\n39402.8\n3407.35\n39395.6\n3376.35\n39388.4\n3432.18\n39381.2\n3310.56\n39374.1\n3397.13\n39366.9\n3301\n39359.7\n3217.51\n39352.5\n3086.07\n39345.3\n3030.48\n39338.1\n2909.28\n39330.9\n2849.39\n39323.7\n2714.58\n39316.5\n2611.07\n39309.3\n2460\n39302.1\n2317.12\n39294.9\n2324.78\n39287.6\n2378.68\n39280.4\n2390.71\n39273.2\n2697.77\n39265.9\n2950.36\n39258.7\n3565.35\n39251.5\n6611.7\n39244.2\n13903.5\n39237\n13038.2\n39229.7\n8359.06\n39222.5\n5610.55\n39215.2\n2627.27\n39208\n1921.18\n39200.7\n1902.51\n39193.4\n1841.91\n39186.2\n1738.68\n39178.9\n1851.91\n39171.6\n1771.45\n39164.3\n1716.42\n39157.1\n1799.52\n39149.8\n1850.4\n39142.5\n1767.55\n39135.2\n1728.67\n39127.9\n1853.62\n39120.6\n1869.71\n39113.3\n1763.22\n39106\n1766.66\n39098.7\n1753.64\n39091.4\n1771.46\n39084.1\n1779.8\n39076.8\n1746.35\n39069.4\n1776.67\n39062.1\n1722.86\n39054.8\n1688.19\n39047.5\n1710.82\n39040.2\n1751.03\n39032.8\n1730.9\n39025.5\n1728.8\n39018.1\n1759.29\n39010.8\n1772.35\n39003.5\n1758.77\n38996.1\n1703.94\n38988.8\n1746.94\n38981.4\n1699.08\n38974.1\n1790.85\n38966.7\n1798.19\n38959.4\n1728.55\n38952\n1737.16\n38944.6\n1830.27\n38937.3\n1737.21\n38929.9\n1807.49\n38922.5\n1754\n38915.2\n1757.06\n38907.8\n1826.91\n38900.4\n1819.1\n38893\n1815.63\n38885.6\n1752.27\n38878.2\n1856.74\n38870.9\n1851.97\n38863.5\n1769.32\n38856.1\n1756.59\n38848.7\n1806.77\n38841.3\n1780.46\n38833.9\n1783.57\n38826.5\n1784.1\n38819.1\n1750.49\n38811.7\n1823.31\n38804.3\n1866.46\n38796.8\n1810.02\n38789.4\n1832.86\n38782\n1764.08\n38774.6\n1770.54\n38767.2\n1780.7\n38759.8\n1775.75\n38752.3\n1823.33\n38744.9\n1840.7\n38737.5\n1855.36\n38730\n1850.07\n38722.6\n1809.19\n38715.2\n1809.79\n38707.7\n1777.23\n38700.3\n1814.09\n38692.9\n1718.28\n38685.4\n1846.11\n38678\n1819.63\n38670.5\n1846.83\n38663.1\n1808\n38655.6\n1785.33\n38648.2\n1881.53\n38640.7\n1901.36\n38633.3\n1834.31\n38625.8\n1886.11\n38618.4\n1952.9\n38610.9\n2016.82\n38603.4\n1936.24\n38596\n1943.47\n38588.5\n1908.46\n38581\n1866.5\n38573.6\n1887.73\n38566.1\n1875.95\n38558.6\n1865.25\n38551.1\n1832.13\n38543.7\n1939.45\n38536.2\n1832.22\n38528.7\n1821.43\n38521.2\n1848.6\n38513.7\n1912.31\n38506.2\n1855.89\n38498.8\n1856.84\n38491.3\n1776.66\n38483.8\n1835.38\n38476.3\n1900.49\n38468.8\n1828.77\n38461.3\n1845.8\n38453.8\n1872.28\n38446.3\n1820.71\n38438.8\n1888.01\n38431.3\n1883.45\n38423.8\n1881.44\n38416.3\n1878.21\n38408.8\n1879.49\n38401.3\n1863.78\n38393.8\n1791\n38386.3\n1896.83\n38378.7\n1934.42\n38371.2\n1881.37\n38363.7\n1893.67\n38356.2\n1830.98\n38348.7\n1949.02\n38341.2\n1890.41\n38333.6\n1880.62\n38326.1\n1899.21\n38318.6\n1904.86\n38311.1\n1918.51\n38303.6\n1958.31\n38296\n1927.23\n38288.5\n1973.71\n38281\n1902.51\n38273.4\n1998.82\n38265.9\n2039.4\n38258.4\n2082.97\n38250.8\n2021.52\n38243.3\n2031\n38235.8\n2036.12\n38228.2\n2037.23\n38220.7\n1930.85\n38213.2\n1934.6\n38205.6\n1968.17\n38198.1\n2035.52\n38190.5\n1958.09\n38183\n2039.34\n38175.5\n2034.16\n38167.9\n1984.3\n38160.4\n1997.46\n38152.8\n1933\n38145.3\n1930.15\n38137.7\n1996.63\n38130.2\n1999.36\n38122.6\n1976.89\n38115.1\n2003.88\n38107.5\n2079.37\n38100\n2039.89\n38092.4\n1965.48\n38084.8\n2069.5\n38077.3\n2021.05\n38069.7\n1986.58\n38062.2\n2039.32\n38054.6\n1968.79\n38047.1\n1961.79\n38039.5\n2092.63\n38031.9\n1992.01\n38024.4\n1933.92\n38016.8\n2022.92\n38009.2\n2090.8\n38001.7\n2013.92\n37994.1\n2083.42\n37986.5\n2093.21\n37979\n2048.82\n37971.4\n2130.82\n37963.8\n2050.14\n37956.3\n2097.28\n37948.7\n2075.74\n37941.1\n2084.51\n37933.6\n2059.88\n37926\n1982.81\n37918.4\n2056.9\n37910.8\n2107.65\n37903.3\n2063.01\n37895.7\n2060.74\n37888.1\n2156.79\n37880.5\n2163.19\n37873\n2169.19\n37865.4\n2062.69\n37857.8\n2071.97\n37850.2\n2044.17\n37842.6\n1995.84\n37835.1\n2061.2\n37827.5\n2051.99\n37819.9\n2205.12\n37812.3\n2047.25\n37804.7\n2111.67\n37797.2\n2141.64\n37789.6\n2081.98\n37782\n2236.23\n37774.4\n2125.55\n37766.8\n2173.28\n37759.2\n2187.51\n37751.7\n2164.22\n37744.1\n2030.91\n37736.5\n2133.22\n37728.9\n2149\n37721.3\n2113.07\n37713.7\n1955.43\n37706.1\n2087.84\n37698.6\n2136.65\n37691\n2225.36\n37683.4\n2187.4\n37675.8\n2030.8\n37668.2\n1970.67\n37660.6\n1949.87\n37653\n1857.76\n37645.4\n1942.26\n37637.8\n2002.97\n37630.2\n1963.34\n37622.7\n2001.26\n37615.1\n2061.67\n37607.5\n2060.53\n37599.9\n2192.16\n37592.3\n2380.9\n37584.7\n2927.66\n37577.1\n3245.05\n37569.5\n2830.32\n37561.9\n2325.91\n37554.3\n1998.34\n37546.7\n1781.62\n37539.1\n1770.5\n37531.5\n1720.81\n37524\n1690.74\n37516.4\n1675.68\n37508.8\n1715.78\n37501.2\n1764.75\n37493.6\n1898.89\n37486\n1871.36\n37478.4\n1693.69\n37470.8\n1560.67\n37463.2\n1476.85\n37455.6\n1336.42\n37448\n1276.44\n37440.4\n1237.17\n37432.8\n1411.02\n37425.2\n1399.46\n37417.6\n1429.21\n37410\n1629.91\n37402.4\n2220.53\n37394.8\n3658.53\n37387.3\n4855.53\n37379.7\n3378.09\n37372.1\n1690.39\n37364.5\n1097.2\n37356.9\n776.142\n37349.3\n691.636\n37341.7\n607.78\n37334.1\n600.881\n37326.5\n558.655\n37318.9\n544.474\n37311.3\n555.559\n37303.7\n574.516\n37296.1\n647.208\n37288.5\n859.767\n37280.9\n1252.74\n37273.3\n1547.66\n37265.7\n1332.97\n37258.1\n1019.6\n37250.6\n702.611\n37243\n525.444\n37235.4\n469.019\n37227.8\n437.876\n37220.2\n346.012\n37212.6\n330.947\n37205\n287.702\n37197.4\n253.657\n37189.8\n222.569\n37182.2\n211.375\n37174.6\n262.019\n37167\n451.485\n37159.4\n626.34\n37151.9\n610.858\n37144.3\n627.102\n37136.7\n545.498\n37129.1\n360.382\n37121.5\n167.017\n37113.9\n96.4366\n37106.3\n57.6024\n37098.7\n30.8215\n37091.1\n7.45793\n37083.6\n5.99939\n37076\n8.99909\n37068.4\n7.88309\n37060.8\n5.11583\n37053.2\n5.9994\n37045.6\n4.14426\n37038\n4.89678\n37030.4\n4.95769\n37022.9\n2.47306\n37015.3\nend of experiment\n";
+
+    function parseVamas(text, filename = "dataset.vms") {
+      const lines = text.split(/\r?\n/);
+      let i = 0;
+      const nl = () => lines[i++];
+      const header = {
+        formatId: nl(), instituteId: nl(), instrumentId: nl(), operatorId: nl(), experimentId: nl(),
+      };
+      const nc = parseInt(nl(), 10);
+      header.comments = Array.from({ length: nc }, nl);
+      header.expMode = nl();
+      header.scanMode = nl();
+      header.numSpectralRegions = ["MAP", "MAPDP", "NORM", "SDP"].includes(header.expMode) ? parseInt(nl(), 10) : null;
+      const nev = parseInt(nl(), 10);
+      header.expVars = Array.from({ length: nev }, () => [nl(), nl()]);
+      header.expModeParams = [nl(), nl(), nl(), nl()];
+      const nb = parseInt(nl(), 10);
+      const blocks = [];
+
+      for (let b = 0; b < nb; b++) {
+        const blk = {
+          blockId: nl(), sampleId: nl(),
+          year: parseInt(nl(), 10), month: parseInt(nl(), 10), day: parseInt(nl(), 10),
+          hour: parseInt(nl(), 10), minute: parseInt(nl(), 10), second: parseInt(nl(), 10),
+          gmtOffset: parseInt(nl(), 10),
+        };
+        const nbc = parseInt(nl(), 10);
+        blk.comments = Array.from({ length: nbc }, nl);
+        blk.technique = nl();
+        blk.metaPre = Array.from({ length: 20 }, nl);
+        blk.abscissaLabel = nl();
+        blk.abscissaUnit = nl();
+        blk.abscissaStart = parseFloat(nl());
+        blk.abscissaInc = parseFloat(nl());
+        const nv = parseInt(nl(), 10);
+        blk.vars = Array.from({ length: nv }, () => [nl(), nl()]);
+        blk.signalMode = nl();
+        blk.signalTime = parseFloat(nl());
+        blk.numScans = parseInt(nl(), 10);
+        blk.sourceCoords = [nl(), nl(), nl(), nl()];
+        const na = parseInt(nl(), 10);
+        blk.addParams = Array.from({ length: na }, () => [nl(), nl(), nl()]);
+        const no = parseInt(nl(), 10);
+        blk.varRanges = Array.from({ length: nv }, () => [parseFloat(nl()), parseFloat(nl())]);
+        const nPts = Math.floor(no / nv);
+        const counts = new Float64Array(nPts);
+        const tx = new Float64Array(nPts);
+        const allData = new Float64Array(no);
+        for (let k = 0; k < no; k++) allData[k] = parseFloat(nl());
+        const cCol = Math.max(0, blk.vars.findIndex(v => /count|intensity/i.test(v[0])));
+        const tCol = blk.vars.findIndex(v => /transmission/i.test(v[0]));
+        for (let p = 0; p < nPts; p++) {
+          counts[p] = allData[p * nv + cCol];
+          if (tCol >= 0) tx[p] = allData[p * nv + tCol];
+        }
+        const hv = parseFloat(blk.metaPre[2]) || 1486.68;
+        let calibOffset = 0;
+        for (const c of blk.comments) {
+          if (c.startsWith("Calib M =")) {
+            const parts = c.split(/\s+/);
+            const m = parseFloat(parts[3]), a = parseFloat(parts[6]);
+            if (!isNaN(m) && !isNaN(a)) calibOffset = a - m;
+          }
+        }
+        const beRaw = new Float64Array(nPts);
+        const beCal = new Float64Array(nPts);
+        const ke = new Float64Array(nPts);
+        const isBE = /binding/i.test(blk.abscissaLabel);
+        for (let p = 0; p < nPts; p++) {
+          const x = blk.abscissaStart + p * blk.abscissaInc;
+          beRaw[p] = isBE ? x : hv - x;
+          ke[p] = isBE ? hv - x : x;
+          beCal[p] = beRaw[p] + calibOffset;
+        }
+        blk.nPts = nPts; blk.nv = nv; blk.cCol = cCol; blk.tCol = tCol;
+        blk.allData = allData; blk.counts = counts; blk.tx = tCol >= 0 ? tx : null;
+        blk.beRaw = beRaw; blk.beCal = beCal; blk.ke = ke; blk.hv = hv; blk.calibOffset = calibOffset;
+        blocks.push(blk);
+      }
+      return { header, blocks, filename };
+    }
+
+    function exportVamasText(ds, correctedMap) {
+      const out = [];
+      const h = ds.header;
+      out.push(h.formatId, h.instituteId, h.instrumentId, h.operatorId, h.experimentId);
+      out.push(String(h.comments.length), ...h.comments);
+      out.push(h.expMode, h.scanMode);
+      if (h.numSpectralRegions !== null) out.push(String(h.numSpectralRegions));
+      out.push(String(h.expVars.length));
+      h.expVars.forEach(([n, u]) => out.push(n, u));
+      out.push(...h.expModeParams);
+      out.push(String(ds.blocks.length));
+
+      ds.blocks.forEach((b, idx) => {
+        const corr = correctedMap.get(idx);
+        const comments = [...b.comments];
+        if (corr) comments.push(`DiffChargeCorr method=${corr.method} deltas=${JSON.stringify(corr.deltas)}`);
+        out.push(b.blockId, b.sampleId, String(b.year), String(b.month), String(b.day),
+          String(b.hour), String(b.minute), String(b.second), String(b.gmtOffset));
+        out.push(String(comments.length), ...comments, b.technique, ...b.metaPre,
+          b.abscissaLabel, b.abscissaUnit, String(b.abscissaStart), String(b.abscissaInc), String(b.nv));
+        b.vars.forEach(([vn, vu]) => out.push(vn, vu));
+        out.push(b.signalMode, String(b.signalTime), String(b.numScans), ...b.sourceCoords, String(b.addParams.length));
+        b.addParams.forEach(([pn, pu, pv]) => out.push(pn, pu, pv));
+        out.push(String(b.nPts * b.nv));
+
+        const dataCopy = new Float64Array(b.allData);
+        if (corr) {
+          for (let p = 0; p < b.nPts; p++) dataCopy[p * b.nv + b.cCol] = corr.corrected[p];
+        }
+        for (let v = 0; v < b.nv; v++) {
+          let mn = Infinity, mx = -Infinity;
+          for (let p = 0; p < b.nPts; p++) {
+            const val = dataCopy[p * b.nv + v];
+            if (val < mn) mn = val;
+            if (val > mx) mx = val;
+          }
+          out.push(String(mn), String(mx));
+        }
+        for (let k = 0; k < dataCopy.length; k++) out.push(Number(dataCopy[k].toPrecision(6)).toString());
+      });
+      out.push("end of experiment");
+      return out.join("\n") + "\n";
+    }
+
+    function interp1(xQuery, xArr, yArr) {
+      const n = xArr.length;
+      const out = new Float64Array(xQuery.length);
+      for (let i = 0; i < xQuery.length; i++) {
+        const x = xQuery[i];
+        if (x <= xArr[0]) { out[i] = yArr[0]; continue; }
+        if (x >= xArr[n - 1]) { out[i] = yArr[n - 1]; continue; }
+        let lo = 0, hi = n - 1;
+        while (hi - lo > 1) {
+          const mid = (lo + hi) >> 1;
+          if (xArr[mid] <= x) lo = mid; else hi = mid;
+        }
+        const t = (x - xArr[lo]) / (xArr[hi] - xArr[lo]);
+        out[i] = yArr[lo] * (1 - t) + yArr[hi] * t;
+      }
+      return out;
+    }
+
+    // Solve 3x3 linear system A*x = b (Gaussian elimination) for [w0, w1, bg]
+    function solve3x3(A, b) {
+      const M = A.map((r, idx) => [...r, b[idx]]);
+      for (let c = 0; c < 3; c++) {
+        let piv = c;
+        for (let r = c + 1; r < 3; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+        [M[c], M[piv]] = [M[piv], M[c]];
+        const div = M[c][c] || 1e-12;
+        for (let j = c; j < 4; j++) M[c][j] /= div;
+        for (let r = 0; r < 3; r++) {
+          if (r === c) continue;
+          const f = M[r][c];
+          for (let j = c; j < 4; j++) M[r][j] -= f * M[c][j];
+        }
+      }
+      return [Math.max(0, M[0][3]), Math.max(0, M[1][3]), Math.max(0, M[2][3])];
+    }
+
+    function fitTwoComponent(refBe, refY, chgBe, chgY, d0, d1) {
+      const n = chgBe.length;
+      const r0 = interp1(chgBe.map(x => x - d0), refBe, refY);
+      const r1 = interp1(chgBe.map(x => x - d1), refBe, refY);
+      const A = [[0,0,0],[0,0,0],[0,0,0]], b = [0,0,0];
+      for (let i = 0; i < n; i++) {
+        const row = [r0[i], r1[i], 1];
+        for (let r = 0; r < 3; r++) {
+          b[r] += row[r] * chgY[i];
+          for (let c = 0; c < 3; c++) A[r][c] += row[r] * row[c];
+        }
+      }
+      const w = solve3x3(A, b);
+      let sse = 0;
+      const pred = new Float64Array(n);
+      for (let i = 0; i < n; i++) {
+        pred[i] = w[0] * r0[i] + w[1] * r1[i] + w[2];
+        const e = chgY[i] - pred[i];
+        sse += e * e;
+      }
+      return { mse: sse / n, w, pred };
+    }
+
+    function ensureAsc(be, y) {
+      if (be.length >= 2 && be[0] > be[be.length - 1]) {
+        return { be: Float64Array.from(be).reverse(), y: Float64Array.from(y).reverse(), desc: true };
+      }
+      return { be: Float64Array.from(be), y: Float64Array.from(y), desc: false };
+    }
+
+    function estimateKernelJS(refBlk, tgtBlk, useCal, sMin, sMax) {
+      const rAsc = ensureAsc(useCal ? refBlk.beCal : refBlk.beRaw, refBlk.counts);
+      const cAsc = ensureAsc(useCal ? tgtBlk.beCal : tgtBlk.beRaw, tgtBlk.counts);
+      const bgR = Math.min(rAsc.y[0], rAsc.y[rAsc.y.length - 1]);
+      const rSub = rAsc.y.map(v => Math.max(0, v - bgR));
+
+      let best = { mse: Infinity, d0: 0, d1: -1.8, w: [0.9, 0.1, 0], pred: null };
+      for (let d0 = -0.4; d0 <= 0.41; d0 += 0.1) {
+        for (let d1 = sMin; d1 <= sMax + 0.01; d1 += 0.1) {
+          if (Math.abs(d1 - d0) < 0.25) continue;
+          const res = fitTwoComponent(rAsc.be, rSub, cAsc.be, cAsc.y, d0, d1);
+          if (res.mse < best.mse) best = { ...res, d0, d1 };
+        }
+      }
+      let w0 = best.w[0], w1 = best.w[1], d0 = best.d0, d1 = best.d1;
+      const ws = w0 + w1 || 1;
+      w0 /= ws; w1 /= ws;
+      if (w1 > w0) { [d0, d1] = [d1, d0]; [w0, w1] = [w1, w0]; }
+      const meanY = cAsc.y.reduce((a, b) => a + b, 0) / cAsc.y.length;
+      const ssTot = cAsc.y.reduce((a, b) => a + (b - meanY) ** 2, 0);
+      const r2 = ssTot > 0 ? 1 - (best.mse * cAsc.y.length) / ssTot : 1;
+      return {
+        deltas: [d0, d1], weights: [w0, w1], primaryShift: d0, chargedShift: d1 - d0,
+        chargedFraction: w1, r2,
+        reconBe: cAsc.desc ? Array.from(cAsc.be).reverse() : Array.from(cAsc.be),
+        reconY: cAsc.desc ? Array.from(best.pred).reverse() : Array.from(best.pred),
+      };
+    }
+
+    function solveLinearDense(A, b) {
+      const n = b.length;
+      const M = A.map((r, i) => { const row = new Float64Array(n + 1); row.set(r); row[n] = b[i]; return row; });
+      for (let c = 0; c < n; c++) {
+        let piv = c;
+        for (let r = c + 1; r < n; r++) if (Math.abs(M[r][c]) > Math.abs(M[piv][c])) piv = r;
+        [M[c], M[piv]] = [M[piv], M[c]];
+        const div = M[c][c] || 1e-12;
+        for (let j = c; j <= n; j++) M[c][j] /= div;
+        for (let r = 0; r < n; r++) {
+          if (r === c) continue;
+          const f = M[r][c];
+          if (f === 0) continue;
+          for (let j = c; j <= n; j++) M[r][j] -= f * M[c][j];
+        }
+      }
+      const x = new Float64Array(n);
+      for (let i = 0; i < n; i++) x[i] = Math.max(0, M[i][n]);
+      return x;
+    }
+
+    function correctSpectrumJS(blk, deltas, weights, method, regLam, rlIter, useCal) {
+      const asc = ensureAsc(useCal ? blk.beCal : blk.beRaw, blk.counts);
+      const n = asc.be.length;
+      const step = n > 1 ? Math.abs(asc.be[1] - asc.be[0]) : 0.1;
+      const bg = Math.min(asc.y[0], asc.y[n - 1]);
+      const ySub = asc.y.map(v => Math.max(0, v - bg));
+
+      const wSum = weights.reduce((a, b) => a + b, 0) || 1;
+      const wNorm = weights.map(w => w / wSum);
+      const M = Array.from({ length: n }, () => new Float64Array(n));
+      for (let k = 0; k < deltas.length; k++) {
+        const shiftPts = deltas[k] / step;
+        const wk = wNorm[k];
+        for (let row = 0; row < n; row++) {
+          const src = row - shiftPts;
+          const lo = Math.floor(src);
+          const f = src - lo;
+          const i0 = Math.max(0, Math.min(n - 1, lo));
+          const i1 = Math.max(0, Math.min(n - 1, lo + 1));
+          M[row][i0] += wk * (1 - f);
+          M[row][i1] += wk * f;
+        }
+      }
+
+      let xSub;
+      if (method === "richardson_lucy") {
+        xSub = ySub.map(v => Math.max(1e-6, v));
+        const normF = new Float64Array(n);
+        for (let c = 0; c < n; c++) {
+          let s = 0; for (let r = 0; r < n; r++) s += M[r][c];
+          normF[c] = Math.max(1e-12, s);
+        }
+        for (let it = 0; it < rlIter; it++) {
+          const ratio = new Float64Array(n);
+          for (let r = 0; r < n; r++) {
+            let conv = 0; for (let c = 0; c < n; c++) conv += M[r][c] * xSub[c];
+            ratio[r] = ySub[r] / Math.max(1e-12, conv);
+          }
+          for (let c = 0; c < n; c++) {
+            let s = 0; for (let r = 0; r < n; r++) s += M[r][c] * ratio[r];
+            xSub[c] *= s / normF[c];
+          }
+        }
+      } else if (method === "shift_subtract") {
+        const idxDom = wNorm[0] >= wNorm[1] ? 0 : 1;
+        const wDom = Math.max(0.1, wNorm[idxDom]), dDom = deltas[idxDom];
+        const yWork = Math.abs(dDom) > 1e-6 ? interp1(asc.be.map(x => x + dDom), asc.be, ySub) : Float64Array.from(ySub);
+        let xEst = Float64Array.from(yWork);
+        for (let it = 0; it < 12; it++) {
+          const other = 1 - idxDom;
+          const relD = deltas[other] - dDom;
+          const contrib = interp1(asc.be.map(x => x - relD), asc.be, xEst);
+          for (let i = 0; i < n; i++) xEst[i] = Math.max(0, (yWork[i] - wNorm[other] * contrib[i]) / wDom);
+        }
+        xSub = xEst;
+      } else {
+        // Tikhonov normal equations: (M^T M + lam * D2^T D2) x = M^T ySub
+        const A = Array.from({ length: n }, () => new Float64Array(n));
+        const b = new Float64Array(n);
+        for (let i = 0; i < n; i++) {
+          for (let r = 0; r < n; r++) b[i] += M[r][i] * ySub[r];
+          for (let j = i; j < n; j++) {
+            let s = 0; for (let r = 0; r < n; r++) s += M[r][i] * M[r][j];
+            A[i][j] = s; A[j][i] = s;
+          }
+        }
+        for (let r = 0; r < n - 2; r++) {
+          const d = [[r, 1], [r + 1, -2], [r + 2, 1]];
+          for (const [i, vi] of d) for (const [j, vj] of d) A[i][j] += regLam * vi * vj;
+        }
+        xSub = solveLinearDense(A, b);
+      }
+
+      const corrAsc = xSub.map(v => v + bg);
+      const reconAsc = new Float64Array(n);
+      const residAsc = new Float64Array(n);
+      for (let r = 0; r < n; r++) {
+        let s = 0; for (let c = 0; c < n; c++) s += M[r][c] * xSub[c];
+        reconAsc[r] = s + bg;
+        residAsc[r] = asc.y[r] - reconAsc[r];
+      }
+      const meanY = asc.y.reduce((a, b) => a + b, 0) / n;
+      const ssTot = asc.y.reduce((a, b) => a + (b - meanY) ** 2, 0);
+      const ssRes = residAsc.reduce((a, b) => a + b * b, 0);
+      const r2 = ssTot > 0 ? 1 - ssRes / ssTot : 1;
+      const areaOrig = asc.y.reduce((a, b) => a + b, 0);
+      const areaCorr = corrAsc.reduce((a, b) => a + b, 0);
+
+      const rev = (arr) => asc.desc ? Array.from(arr).reverse() : Array.from(arr);
+      return {
+        corrected: rev(corrAsc), reconstructed: rev(reconAsc), residual: rev(residAsc),
+        r2, areaRatio: areaOrig > 0 ? areaCorr / areaOrig : 1, deltas, weights: wNorm, method
+      };
+    }
+
+    let mainDs = null, refDs = null;
+    const correctedMap = new Map();
+    let currentKernel = { deltas: [0, -1.88], weights: [0.92, 0.08], primaryShift: 0, chargedShift: -1.88 };
+    let lastRecon = null;
+    const $ = (id) => document.getElementById(id);
+
+    $("methodSelect").addEventListener("change", () => {
+      const m = $("methodSelect").value;
+      $("regLabel").style.display = m === "tikhonov" ? "flex" : "none";
+      $("rlLabel").style.display = m === "richardson_lucy" ? "flex" : "none";
+    });
+
+    function loadMainVamas(text, name) {
+      mainDs = parseVamas(text, name);
+      correctedMap.clear();
+      const txCount = mainDs.header.comments.filter(c => /TXFN|TRANSMISSION/i.test(c)).length;
+      const hasCol = mainDs.blocks.some(b => b.tx !== null);
+      $("txBadge").textContent = (txCount || hasCol) ? `Transmission Preserved (${txCount} TXFN fields)` : "Loaded";
+      $("txBadge").className = (txCount || hasCol) ? "badge" : "badge warn";
+      renderSelectors();
+    }
+
+    function renderSelectors() {
+      const tSel = $("targetSelect"), rSel = $("refSelect");
+      const prevT = tSel.value, prevR = rSel.value;
+      tSel.innerHTML = ""; rSel.innerHTML = "";
+      mainDs.blocks.forEach((b, idx) => {
+        const o = document.createElement("option");
+        o.value = String(idx);
+        o.textContent = `${b.sampleId} — ${b.blockId}${correctedMap.has(idx) ? " [✓ Corrected]" : ""}`;
+        tSel.appendChild(o);
+      });
+      if (prevT && prevT < mainDs.blocks.length) tSel.value = prevT;
+      else {
+        const ni = mainDs.blocks.findIndex(b => /nipd/i.test(b.sampleId) && /ti2p/i.test(b.blockId));
+        if (ni >= 0) tSel.value = String(ni);
+      }
+
+      if (refDs) {
+        const g = document.createElement("optgroup");
+        g.label = `Separate Ref: ${refDs.filename}`;
+        refDs.blocks.forEach((b, idx) => {
+          const o = document.createElement("option");
+          o.value = `ref:${idx}`; o.textContent = `${b.sampleId} — ${b.blockId}`;
+          g.appendChild(o);
+        });
+        rSel.appendChild(g);
+      }
+      const g2 = document.createElement("optgroup");
+      g2.label = `Main File: ${mainDs.filename}`;
+      mainDs.blocks.forEach((b, idx) => {
+        const o = document.createElement("option");
+        o.value = `main:${idx}`; o.textContent = `${b.sampleId} — ${b.blockId}`;
+        g2.appendChild(o);
+      });
+      rSel.appendChild(g2);
+      if (prevR) rSel.value = prevR; else autoMatchRef();
+      renderPlots();
+    }
+
+    function autoMatchRef() {
+      const tBlk = mainDs.blocks[parseInt($("targetSelect").value || "0", 10)];
+      if (!tBlk) return;
+      if (refDs) {
+        const idx = refDs.blocks.findIndex(b => b.blockId === tBlk.blockId);
+        if (idx >= 0) { $("refSelect").value = `ref:${idx}`; return; }
+      }
+      const idx = mainDs.blocks.findIndex(b => b.blockId === tBlk.blockId && b.sampleId !== tBlk.sampleId);
+      if (idx >= 0) $("refSelect").value = `main:${idx}`;
+    }
+
+    function getRefBlock() {
+      const [src, idx] = ($("refSelect").value || "main:0").split(":");
+      return (src === "ref" ? refDs : mainDs).blocks[parseInt(idx, 10)];
+    }
+
+    function renderPlots() {
+      const tIdx = parseInt($("targetSelect").value || "0", 10);
+      const tBlk = mainDs.blocks[tIdx];
+      const rBlk = getRefBlock();
+      const useCal = $("useCalibBe").checked;
+      const tBe = Array.from(useCal ? tBlk.beCal : tBlk.beRaw);
+      const tY = Array.from(tBlk.counts);
+
+      $("plotTitle").textContent = `${tBlk.sampleId} — ${tBlk.blockId}`;
+      $("calibInfo").textContent = `${tBlk.calibOffset >= 0 ? "+" : ""}${tBlk.calibOffset.toFixed(3)} eV`;
+      $("txInfo").textContent = tBlk.tx ? "Present (Preserved)" : "None";
+
+      const traces = [{ x: tBe, y: tY, name: `Original (${tBlk.sampleId})`, type: "scatter", mode: "lines", line: { color: "#94a3b8", width: 1.8 } }];
+      if ($("showRefToggle").checked && rBlk) {
+        const rBe = Array.from(useCal ? rBlk.beCal : rBlk.beRaw);
+        const rY = Array.from(rBlk.counts);
+        const tMin = Math.min(...tY), tMax = Math.max(...tY), rMin = Math.min(...rY), rMax = Math.max(...rY);
+        const sc = (rMax - rMin) > 0 ? (tMax - tMin) / (rMax - rMin) : 1;
+        traces.push({ x: rBe, y: rY.map(v => (v - rMin) * sc + tMin), name: `Reference (${rBlk.sampleId}, scaled)`, type: "scatter", mode: "lines", line: { color: "#fbbf24", width: 1.5, dash: "dot" } });
+      }
+      const corr = correctedMap.get(tIdx);
+      if (corr) {
+        traces.push({ x: tBe, y: corr.corrected, name: `Corrected (${corr.method})`, type: "scatter", mode: "lines", line: { color: "#34d399", width: 2.3 } });
+        if ($("showReconToggle").checked) traces.push({ x: tBe, y: corr.reconstructed, name: "Forward Recon", type: "scatter", mode: "lines", line: { color: "#38bdf8", width: 1.4, dash: "dash" } });
+        if ($("showResidToggle").checked) traces.push({ x: tBe, y: corr.residual, name: "Residual", type: "scatter", mode: "lines", line: { color: "#f87171", width: 1.2 } });
+        $("corrR2").textContent = corr.r2.toFixed(5);
+        $("corrArea").textContent = corr.areaRatio.toFixed(4);
+      } else {
+        if ($("showReconToggle").checked && lastRecon && lastRecon.idx === tIdx) {
+          traces.push({ x: lastRecon.be, y: lastRecon.y, name: "Kernel Fit (K * Ref)", type: "scatter", mode: "lines", line: { color: "#38bdf8", width: 1.6, dash: "dash" } });
+        }
+        $("corrR2").textContent = "—"; $("corrArea").textContent = "—";
+      }
+
+      Plotly.newPlot("mainPlot", traces, {
+        paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "#0b1020", font: { color: "#e6ecff", size: 11.5 },
+        margin: { l: 60, r: 20, t: 16, b: 44 },
+        xaxis: { title: "Binding Energy (eV)", autorange: "reversed", gridcolor: "#1e294d" },
+        yaxis: { title: "Counts", gridcolor: "#1e294d" }, legend: { orientation: "h", y: 1.12 }
+      }, { responsive: true });
+
+      Plotly.newPlot("kernelPlot", [{
+        x: currentKernel.deltas, y: currentKernel.weights.map(w => w * 100),
+        type: "bar", marker: { color: "#38bdf8" }, width: 0.1
+      }], {
+        paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "#0b1020", font: { color: "#e6ecff", size: 11 },
+        margin: { l: 48, r: 16, t: 10, b: 38 },
+        xaxis: { title: "Shift Δ (eV)", gridcolor: "#1e294d" }, yaxis: { title: "Weight (%)", gridcolor: "#1e294d" }
+      }, { responsive: true });
+
+      if (tBlk.tx) {
+        Plotly.newPlot("txPlot", [{ x: tBe, y: Array.from(tBlk.tx), type: "scatter", mode: "lines", line: { color: "#a78bfa", width: 2 } }], {
+          paper_bgcolor: "rgba(0,0,0,0)", plot_bgcolor: "#0b1020", font: { color: "#e6ecff", size: 11 },
+          margin: { l: 60, r: 16, t: 10, b: 38 },
+          xaxis: { title: "Binding Energy (eV)", autorange: "reversed", gridcolor: "#1e294d" },
+          yaxis: { title: "Transmission", gridcolor: "#1e294d" }
+        }, { responsive: true });
+      }
+    }
+
+    $("targetSelect").addEventListener("change", () => { autoMatchRef(); renderPlots(); });
+    $("refSelect").addEventListener("change", renderPlots);
+    $("useCalibBe").addEventListener("change", renderPlots);
+    $("showRefToggle").addEventListener("change", renderPlots);
+    $("showReconToggle").addEventListener("change", renderPlots);
+    $("showResidToggle").addEventListener("change", renderPlots);
+
+    $("demoBtn").addEventListener("click", () => { loadMainVamas(DEMO_VMS_TEXT, "Dom_Conway_TiO2_Sampels.vms"); $("statusText").textContent = "Loaded demo VAMAS file."; });
+    $("mainFileInput").addEventListener("change", async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      loadMainVamas(await f.text(), f.name);
+      $("statusText").textContent = `Loaded ${f.name}.`;
+    });
+    $("refFileInput").addEventListener("change", async (e) => {
+      const f = e.target.files[0]; if (!f) return;
+      refDs = parseVamas(await f.text(), f.name);
+      renderSelectors();
+      $("statusText").textContent = `Loaded separate reference ${f.name}.`;
+    });
+
+    $("estimateBtn").addEventListener("click", () => {
+      const tIdx = parseInt($("targetSelect").value, 10);
+      const tBlk = mainDs.blocks[tIdx], rBlk = getRefBlock();
+      const est = estimateKernelJS(rBlk, tBlk, $("useCalibBe").checked, parseFloat($("shiftMin").value), parseFloat($("shiftMax").value));
+      currentKernel = est;
+      $("manualShift").value = est.chargedShift.toFixed(3);
+      $("manualFrac").value = (est.chargedFraction * 100).toFixed(2);
+      $("kernelR2").textContent = est.r2.toFixed(5);
+      $("primaryShift").textContent = `${est.primaryShift >= 0 ? "+" : ""}${est.primaryShift.toFixed(3)} eV`;
+      lastRecon = { idx: tIdx, be: est.reconBe, y: est.reconY };
+      $("showReconToggle").checked = true;
+      renderPlots();
+      $("statusText").textContent = `Kernel estimated: Δ = ${est.chargedShift.toFixed(3)} eV, fraction = ${(est.chargedFraction*100).toFixed(1)}%, R² = ${est.r2.toFixed(5)}.`;
+    });
+
+    function applyIndices(indices) {
+      const useCal = $("useCalibBe").checked;
+      const method = $("methodSelect").value;
+      const regLam = parseFloat($("regLambda").value);
+      const rlIter = parseInt($("rlIter").value, 10);
+      const d0 = currentKernel.primaryShift || 0;
+      const d1 = parseFloat($("manualShift").value);
+      const fGlobal = Math.min(0.95, Math.max(0, parseFloat($("manualFrac").value) / 100));
+      const lockDelta = $("perRegionFrac").checked;
+      const rSelBlk = getRefBlock();
+
+      for (const idx of indices) {
+        const blk = mainDs.blocks[idx];
+        let deltas = [d0, d0 + d1], weights = [1 - fGlobal, fGlobal];
+        if (lockDelta && rSelBlk) {
+          const pool = (refDs && $("refSelect").value.startsWith("ref:")) ? refDs.blocks : mainDs.blocks;
+          const match = pool.find(b => b.blockId === blk.blockId && b.sampleId === rSelBlk.sampleId);
+          if (match) {
+            const rAsc = ensureAsc(useCal ? match.beCal : match.beRaw, match.counts);
+            const cAsc = ensureAsc(useCal ? blk.beCal : blk.beRaw, blk.counts);
+            const bgR = Math.min(rAsc.y[0], rAsc.y[rAsc.y.length - 1]);
+            const fit = fitTwoComponent(rAsc.be, rAsc.y.map(v => Math.max(0, v - bgR)), cAsc.be, cAsc.y, d0, d0 + d1);
+            const ws = fit.w[0] + fit.w[1];
+            if (ws > 0) weights = [fit.w[0] / ws, fit.w[1] / ws];
+          }
+        }
+        correctedMap.set(idx, correctSpectrumJS(blk, deltas, weights, method, regLam, rlIter, useCal));
+      }
+      renderSelectors();
+      $("statusText").textContent = `Applied ${method} correction to ${indices.length} block(s).`;
+    }
+
+    $("applyOneBtn").addEventListener("click", () => applyIndices([parseInt($("targetSelect").value, 10)]));
+    $("applySampleBtn").addEventListener("click", () => {
+      const sId = mainDs.blocks[parseInt($("targetSelect").value, 10)].sampleId;
+      applyIndices(mainDs.blocks.map((b, i) => b.sampleId === sId ? i : -1).filter(i => i >= 0));
+    });
+    $("clearBtn").addEventListener("click", () => { correctedMap.clear(); renderSelectors(); $("statusText").textContent = "Cleared corrections."; });
+
+    function downloadBlob(text, filename, mime) {
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(new Blob([text], { type: mime }));
+      a.download = filename; a.click();
+    }
+    $("exportVmsBtn").addEventListener("click", () => {
+      const stem = mainDs.filename.replace(/\.[^.]+$/, "");
+      downloadBlob(exportVamasText(mainDs, correctedMap), `${stem}_decharged.vms`, "text/plain");
+    });
+    $("exportCsvBtn").addEventListener("click", () => {
+      const idx = parseInt($("targetSelect").value, 10);
+      const b = mainDs.blocks[idx], corr = correctedMap.get(idx);
+      const rows = [
+        `# Sample: ${b.sampleId}`, `# Region: ${b.blockId}`, `# Calibration Offset (eV): ${b.calibOffset}`,
+        ["Binding_Energy_Calibrated_eV", "Binding_Energy_Raw_eV", "Kinetic_Energy_eV", "Counts_Original",
+         ...(corr ? ["Counts_Corrected"] : []), ...(b.tx ? ["Transmission"] : [])].join(",")
+      ];
+      for (let p = 0; p < b.nPts; p++) {
+        const cols = [b.beCal[p].toFixed(4), b.beRaw[p].toFixed(4), b.ke[p].toFixed(4), b.counts[p].toFixed(4)];
+        if (corr) cols.push(corr.corrected[p].toFixed(4));
+        if (b.tx) cols.push(b.tx[p].toFixed(4));
+        rows.push(cols.join(","));
+      }
+      downloadBlob(rows.join("\n") + "\n", `${b.sampleId.replace(/\s+/g,"_")}_${b.blockId.replace(/\s+/g,"_")}.csv`, "text/csv");
+    });
+
+    loadMainVamas(DEMO_VMS_TEXT, "Dom_Conway_TiO2_Sampels.vms");
+  </script>
+</body>
+</html>
